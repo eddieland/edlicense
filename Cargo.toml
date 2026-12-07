@@ -1,7 +1,7 @@
 [package]
 name = "edlicense"
 version = "0.6.1"
-authors = ["Edward Jones <edwardrjones97@gmail.com>"]
+authors = ["Edward Jones <e@eddie.land>"]
 categories = ["command-line-utilities", "development-tools"]
 description = "A high-performance Rust tool that ensures source code files have copyright license headers. Features Git integration and automatic year updates. Recursively scans codebases with performance optimizations for large projects - a modern alternative to addlicense."
 edition = "2024"
