@@ -1,5 +1,9 @@
 # edlicense
 
+[![CI](https://github.com/eddieland/edlicense/actions/workflows/rust.yml/badge.svg?branch=main)](https://github.com/eddieland/edlicense/actions/workflows/rust.yml)
+[![Release](https://img.shields.io/github/v/release/eddieland/edlicense)](https://github.com/eddieland/edlicense/releases/latest)
+[![License](https://img.shields.io/github/license/eddieland/edlicense)](https://github.com/eddieland/edlicense/blob/main/LICENSE)
+
 A tool that ensures source code files have copyright license headers by scanning directory patterns recursively.
 
 `edlicense` modifies source files in place and avoids adding a license header to any file that already has one. It follows the Unix philosophy of tooling where possible and is designed with modern Rust best practices for high-performance CLI tools.
