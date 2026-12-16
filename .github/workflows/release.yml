@@ -16,17 +16,25 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
+permissions: {}
+
 jobs:
   # Run tests before building release artifacts
   test:
     name: Test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          lookup-only: true
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-nextest
       - name: Run tests
@@ -37,6 +45,8 @@ jobs:
     name: Build ${{ matrix.target }}
     needs: test
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -61,15 +71,16 @@ jobs:
             name: edlicense-windows-x86_64.exe
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Determine release tag
         id: tag
         run: |
-          if [ -n "${{ inputs.tag }}" ]; then
-            TAG="${{ inputs.tag }}"
+          if [ -n "${INPUTS_TAG}" ]; then
+            TAG="${INPUTS_TAG}"
           elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG=$(git describe --tags --abbrev=0)
           else
@@ -78,14 +89,18 @@ jobs:
           echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "Using tag: $TAG"
         shell: bash
+        env:
+          INPUTS_TAG: ${{ inputs.tag }}
 
       - name: Checkout release tag
         if: github.event_name == 'workflow_dispatch'
-        run: git checkout ${{ steps.tag.outputs.tag }}
+        run: git checkout ${STEPS_TAG_OUTPUTS_TAG}
         shell: bash
+        env:
+          STEPS_TAG_OUTPUTS_TAG: ${{ steps.tag.outputs.tag }}
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.target }}
 
@@ -93,9 +108,10 @@ jobs:
         run: rustup target add ${{ matrix.target }}
         shell: bash
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
+          lookup-only: true
 
       # Install cross-compilation dependencies for Linux ARM64
       - name: Install cross-compilation tools (Linux ARM64)
@@ -131,7 +147,7 @@ jobs:
           cp target/${{ matrix.target }}/release/edlicense.exe ${{ matrix.name }}
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
           path: ${{ matrix.name }}
@@ -154,15 +170,16 @@ jobs:
             suffix: "distroless-"
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Determine release tag
         id: tag
         run: |
-          if [ -n "${{ inputs.tag }}" ]; then
-            TAG="${{ inputs.tag }}"
+          if [ -n "${INPUTS_TAG}" ]; then
+            TAG="${INPUTS_TAG}"
           elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG=$(git describe --tags --abbrev=0)
           else
@@ -170,16 +187,20 @@ jobs:
           fi
           echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "Using tag: $TAG"
+        env:
+          INPUTS_TAG: ${{ inputs.tag }}
 
       - name: Checkout release tag
         if: github.event_name == 'workflow_dispatch'
-        run: git checkout ${{ steps.tag.outputs.tag }}
+        run: git checkout ${STEPS_TAG_OUTPUTS_TAG}
+        env:
+          STEPS_TAG_OUTPUTS_TAG: ${{ steps.tag.outputs.tag }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -189,10 +210,12 @@ jobs:
         id: version
         run: |
           # Remove 'v' prefix from tag (v1.2.3 -> 1.2.3)
-          VERSION=${{ steps.tag.outputs.tag }}
+          VERSION=${STEPS_TAG_OUTPUTS_TAG}
           VERSION=${VERSION#v}
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Building version: $VERSION"
+        env:
+          STEPS_TAG_OUTPUTS_TAG: ${{ steps.tag.outputs.tag }}
 
       - name: Extract build info
         id: build_info
@@ -201,7 +224,7 @@ jobs:
           echo "build_revision=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
 
       - name: Build Docker image for testing
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
@@ -227,7 +250,7 @@ jobs:
           echo "Smoke test passed!"
 
       - name: Push Docker image with version tags
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
@@ -252,15 +275,16 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Determine release tag
         id: tag
         run: |
-          if [ -n "${{ inputs.tag }}" ]; then
-            TAG="${{ inputs.tag }}"
+          if [ -n "${INPUTS_TAG}" ]; then
+            TAG="${INPUTS_TAG}"
           elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG=$(git describe --tags --abbrev=0)
           else
@@ -268,9 +292,11 @@ jobs:
           fi
           echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "Using tag: $TAG"
+        env:
+          INPUTS_TAG: ${{ inputs.tag }}
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           pattern: edlicense-*
@@ -295,7 +321,7 @@ jobs:
           cat checksums-sha256.txt
 
       - name: Create Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2 # zizmor: ignore[superfluous-actions] moving the release step to `gh release` is a change of its own
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           draft: false
