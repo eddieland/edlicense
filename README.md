@@ -6,6 +6,10 @@
 
 A tool that ensures source code files have copyright license headers by scanning directory patterns recursively.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/eddieland/edlicense/main/docs/logo.png" width="350" alt="edlicense logo"/>
+</p>
+
 `edlicense` modifies source files in place and avoids adding a license header to any file that already has one. It follows the Unix philosophy of tooling where possible and is designed with modern Rust best practices for high-performance CLI tools.
 
 ## Philosophy
