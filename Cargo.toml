@@ -3,9 +3,12 @@ name = "edlicense"
 version = "0.6.1"
 authors = ["Edward Jones <e@eddie.land>"]
 categories = ["command-line-utilities", "development-tools"]
-description = "A high-performance Rust tool that ensures source code files have copyright license headers. Features Git integration and automatic year updates. Recursively scans codebases with performance optimizations for large projects - a modern alternative to addlicense."
+description = "CLI that adds copyright license headers to source files and keeps their years current. An alternative to addlicense."
 edition = "2024"
 license = "MIT"
+readme = "README.md"
+repository = "https://github.com/eddieland/edlicense"
+keywords = ["automation", "cli", "devops", "license-headers"]
 exclude = ["/.github", "/dist", "/benchmarks", "/benchmark_visualizations", "/examples", "/ref"]
 
 [[bin]]
