@@ -351,10 +351,9 @@ pub fn get_git_tracked_files(workspace_root: &Path) -> Result<HashSet<PathBuf>> 
 
   let mut tracked_files = HashSet::new();
 
-  // Get HEAD commit
-  let head = repo.head().with_context(|| "Failed to get HEAD reference")?;
-
-  let tree = head.peel_to_tree().with_context(|| "Failed to get HEAD tree")?;
+  // Read the index, as `git ls-files` does, rather than the HEAD tree: it holds files that are staged but not yet
+  // committed, which are the ones a pre-commit hook checks, and it exists before the first commit.
+  let index = repo.index().with_context(|| "Failed to read the git index")?;
 
   let (cmp_workdir, cmp_root) = comparable_roots(workdir, workspace_root);
 
@@ -363,48 +362,36 @@ pub fn get_git_tracked_files(workspace_root: &Path) -> Result<HashSet<PathBuf>> 
   // root
   let use_fast_path = cmp_root == cmp_workdir;
 
-  tree
-    .walk(git2::TreeWalkMode::PreOrder, |root, entry| {
-      // Only include blobs (files), skip trees (directories) and commits (submodules)
-      if entry.kind() != Some(git2::ObjectType::Blob) {
-        return 0;
-      }
+  for entry in index.iter() {
+    // Only include regular files, skip submodules and symlinks. On Windows, git
+    // checks symlinks out as plain text files containing the link target
+    // (core.symlinks=false), so the filesystem-level symlink check won't catch
+    // them and we'd write a header into the link.
+    if entry.mode != u32::from(git2::FileMode::Blob) && entry.mode != u32::from(git2::FileMode::BlobExecutable) {
+      continue;
+    }
 
-      // Skip symlinks. On Windows, git checks them out as plain text files
-      // containing the link target (core.symlinks=false), so the filesystem-level
-      // symlink check won't catch them and we'd write a header into the link.
-      if entry.filemode() == i32::from(git2::FileMode::Link) {
-        return 0;
-      }
+    let Ok(name) = std::str::from_utf8(&entry.path) else {
+      debug!("Skipping tracked file whose path is not UTF-8");
+      continue;
+    };
+    let repo_relative_path = PathBuf::from(name);
 
-      if let Some(name) = entry.name() {
-        // Skip . and .. entries
-        if name != "." && name != ".." {
-          let repo_relative_path = if root.is_empty() {
-            PathBuf::from(name)
-          } else {
-            PathBuf::from(root).join(name)
-          };
-
-          if use_fast_path {
-            // Fast path: repo-relative path is already workspace-relative
-            tracked_files.insert(repo_relative_path);
-          } else {
-            // Slow path: need to convert through absolute path
-            let abs_path = cmp_workdir.join(&repo_relative_path);
-            let rel_path = abs_path
-              .strip_prefix(&cmp_root)
-              .ok()
-              .map(|path| path.to_path_buf())
-              .or_else(|| pathdiff::diff_paths(&abs_path, &cmp_root))
-              .unwrap_or_else(|| repo_relative_path.clone());
-            tracked_files.insert(rel_path);
-          }
-        }
-      }
-      0
-    })
-    .with_context(|| "Failed to walk tree")?;
+    if use_fast_path {
+      // Fast path: repo-relative path is already workspace-relative
+      tracked_files.insert(repo_relative_path);
+    } else {
+      // Slow path: need to convert through absolute path
+      let abs_path = cmp_workdir.join(&repo_relative_path);
+      let rel_path = abs_path
+        .strip_prefix(&cmp_root)
+        .ok()
+        .map(|path| path.to_path_buf())
+        .or_else(|| pathdiff::diff_paths(&abs_path, &cmp_root))
+        .unwrap_or(repo_relative_path);
+      tracked_files.insert(rel_path);
+    }
+  }
 
   debug!("Found {} tracked files", tracked_files.len());
 

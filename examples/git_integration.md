@@ -21,7 +21,7 @@ If you run `edlicense` from outside your git repository while using git detectio
 
 ## Only Processing Git-Tracked Files
 
-By default, when running in a git repository, `edlicense` will only process files that are tracked by git. This helps ensure that only files that are part of your project get license headers, while ignoring build artifacts, temporary files, and other untracked files.
+By default, when running in a git repository, `edlicense` will only process files that are tracked by git, including files that are staged but not yet committed. This helps ensure that only files that are part of your project get license headers, while ignoring build artifacts, temporary files, and other untracked files.
 
 The git integration works correctly regardless of which directory you run `edlicense` from within your repository. Whether you're at the root of the repository or in a deeply nested subdirectory, `edlicense` will correctly identify the git repository and process only the tracked files.
 

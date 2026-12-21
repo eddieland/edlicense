@@ -103,6 +103,46 @@ fn test_get_git_tracked_files() -> Result<()> {
 /// reports (8.3 short names or letter case on Windows, symlinked paths on Unix).
 /// Tracked paths must still come back relative to the workspace root.
 #[cfg(unix)]
+// A pre-commit hook runs before the commit exists, so files that are only staged must count as tracked.
+#[test]
+fn test_get_git_tracked_files_reads_the_index() -> Result<()> {
+  if !is_git_available() {
+    println!("Skipping git test because git command is not available");
+    return Ok(());
+  }
+
+  let temp_dir = init_temp_git_repo()?;
+  fs::write(temp_dir.path().join("staged.rs"), "fn staged() {}")?;
+  fs::write(temp_dir.path().join("untracked.rs"), "fn untracked() {}")?;
+  run_git(temp_dir.path(), &["add", "staged.rs"])?;
+  run_git(temp_dir.path(), &["rm", "-q", "initial.txt"])?;
+
+  let files = git::get_git_tracked_files(temp_dir.path())?;
+  assert!(files.contains(&PathBuf::from("staged.rs")));
+  assert!(!files.contains(&PathBuf::from("untracked.rs")));
+  assert!(!files.contains(&PathBuf::from("initial.txt")));
+
+  Ok(())
+}
+
+#[test]
+fn test_get_git_tracked_files_before_the_first_commit() -> Result<()> {
+  if !is_git_available() {
+    println!("Skipping git test because git command is not available");
+    return Ok(());
+  }
+
+  let temp_dir = tempdir()?;
+  init_git_repo(temp_dir.path())?;
+  fs::write(temp_dir.path().join("first.rs"), "fn first() {}")?;
+  run_git(temp_dir.path(), &["add", "first.rs"])?;
+
+  let files = git::get_git_tracked_files(temp_dir.path())?;
+  assert_eq!(files.into_iter().collect::<Vec<_>>(), [PathBuf::from("first.rs")]);
+
+  Ok(())
+}
+
 #[test]
 fn test_get_git_tracked_files_with_differently_spelled_root() -> Result<()> {
   if !is_git_available() {
