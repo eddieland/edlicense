@@ -292,7 +292,7 @@ fn generate_chaotic_structure(dir: &Path, config: &ChaoticConfig) -> Result<Chao
 
     // Create root-level directories with varying structures
     let num_root_dirs = rng.random_range(3..=root_dirs.len());
-    let selected_roots: Vec<_> = root_dirs.choose_multiple(&mut rng, num_root_dirs).collect();
+    let selected_roots: Vec<_> = root_dirs.sample(&mut rng, num_root_dirs).collect();
 
     for root_name in selected_roots {
       if files_created >= config.target_file_count {

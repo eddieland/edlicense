@@ -356,7 +356,7 @@ fn head_file_paths(repo: &Repository) -> Result<Vec<PathBuf>> {
   tree
     .walk(git2::TreeWalkMode::PreOrder, |root, entry| {
       if is_regular_file_mode(entry.filemode())
-        && let Some(name) = entry.name()
+        && let Ok(name) = entry.name()
       {
         paths.push(Path::new(root).join(name));
       }
