@@ -21,7 +21,7 @@ anyhow = "1.0"
 chrono = "0.4"
 clap = { version = "4.5", features = ["derive"] }
 clap_complete = { version = "4.5", features = ["unstable-dynamic"] }
-git2 = { version = "0.20", features = ["vendored-openssl", "vendored-libgit2"] }
+git2 = { version = "0.21", features = ["vendored-libgit2"] }
 glob = "0.3"
 ignore = "0.4"
 num_cpus = "1.16"
@@ -30,17 +30,17 @@ pathdiff = "0.2"
 regex = "1.12"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-similar = "2.4"
+similar = "3.3"
 rayon = "1.10"
 thiserror = "2.0.18"
-toml = "0.9"
+toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 [dev-dependencies]
 assert_cmd = "2.2"
 predicates = "3.1"
-rand = "0.9"
-rand_chacha = "0.9"
+rand = "0.10"
+rand_chacha = "0.10"
 tempfile = "3.25"
 
 [profile.release]
