@@ -9,7 +9,7 @@ license = "MIT"
 readme = "README.md"
 repository = "https://github.com/eddieland/edlicense"
 keywords = ["automation", "cli", "devops", "license-headers"]
-exclude = ["/.github", "/dist", "/benchmarks", "/benchmark_visualizations", "/examples", "/ref"]
+exclude = ["/.github", "/dist", "/benchmarks", "/benchmark_visualizations", "/examples", "/npm", "/ref"]
 
 [[bin]]
 path = "src/main.rs"

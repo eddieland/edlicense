@@ -1,0 +1,31 @@
+# Packages the `edlicense` binary as a Python wheel, so `uv tool install edlicense` and `pipx install edlicense` work.
+# There is no Python code: maturin builds the crate and puts the binary in the wheel's scripts. The version comes
+# from Cargo.toml. The Release workflow builds a wheel for each target and uploads them to PyPI.
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "edlicense"
+dynamic = ["version"]
+description = "CLI that adds copyright license headers to source files and keeps their years current. An alternative to addlicense."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["automation", "cli", "devops", "license-headers"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Rust",
+    "Topic :: Software Development",
+]
+
+[project.urls]
+Repository = "https://github.com/eddieland/edlicense"
+Releases = "https://github.com/eddieland/edlicense/releases"
+
+[tool.maturin]
+bindings = "bin"

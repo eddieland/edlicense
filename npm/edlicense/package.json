@@ -1,0 +1,28 @@
+{
+  "name": "edlicense",
+  "version": "0.0.0",
+  "description": "CLI that adds copyright license headers to source files and keeps their years current. An alternative to addlicense.",
+  "license": "MIT",
+  "homepage": "https://github.com/eddieland/edlicense#readme",
+  "bugs": "https://github.com/eddieland/edlicense/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eddieland/edlicense.git"
+  },
+  "keywords": [
+    "automation",
+    "cli",
+    "devops",
+    "license-headers"
+  ],
+  "bin": {
+    "edlicense": "bin/edlicense.js"
+  },
+  "files": [
+    "bin/"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {}
+}
