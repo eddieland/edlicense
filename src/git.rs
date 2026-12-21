@@ -325,11 +325,56 @@ fn comparable_roots(workdir: &Path, workspace_root: &Path) -> (PathBuf, PathBuf)
   (workdir.to_path_buf(), workspace_root.to_path_buf())
 }
 
+/// Returns whether a git file mode is a regular file, as opposed to a symlink,
+/// submodule or directory.
+///
+/// Symlinks are skipped by mode because on Windows git checks them out as plain
+/// text files containing the link target (core.symlinks=false), so the
+/// filesystem-level symlink check won't catch them and we'd write a header into
+/// the link.
+fn is_regular_file_mode(mode: i32) -> bool {
+  mode == i32::from(git2::FileMode::Blob)
+    || mode == i32::from(git2::FileMode::BlobExecutable)
+    || mode == i32::from(git2::FileMode::BlobGroupWritable)
+}
+
+/// Lists the regular files in the index, relative to the repository root.
+fn index_file_paths(index: &git2::Index) -> Vec<PathBuf> {
+  index
+    .iter()
+    .filter(|entry| i32::try_from(entry.mode).is_ok_and(is_regular_file_mode))
+    .filter_map(|entry| String::from_utf8(entry.path).ok().map(PathBuf::from))
+    .collect()
+}
+
+/// Lists the regular files in the HEAD commit, relative to the repository root.
+fn head_file_paths(repo: &Repository) -> Result<Vec<PathBuf>> {
+  let head = repo.head().with_context(|| "Failed to get HEAD reference")?;
+  let tree = head.peel_to_tree().with_context(|| "Failed to get HEAD tree")?;
+
+  let mut paths = Vec::new();
+  tree
+    .walk(git2::TreeWalkMode::PreOrder, |root, entry| {
+      if is_regular_file_mode(entry.filemode())
+        && let Some(name) = entry.name()
+      {
+        paths.push(Path::new(root).join(name));
+      }
+      0
+    })
+    .with_context(|| "Failed to walk tree")?;
+  Ok(paths)
+}
+
 /// Gets all files tracked by git in the current repository.
 ///
 /// This function is used to limit processing to only files that are tracked by
 /// git. It discovers the git repository from the provided workspace root and
 /// returns paths relative to that root.
+///
+/// Like `git ls-files`, this reads the index, so files that are staged but not
+/// yet committed are included. libgit2 cannot read sparse or split indexes. For
+/// those, this logs a warning and lists the files in the HEAD commit instead.
 ///
 /// # Returns
 ///
@@ -349,62 +394,30 @@ pub fn get_git_tracked_files(workspace_root: &Path) -> Result<HashSet<PathBuf>> 
     .workdir()
     .ok_or_else(|| anyhow::anyhow!("Repository has no working directory"))?;
 
-  let mut tracked_files = HashSet::new();
-
-  // Get HEAD commit
-  let head = repo.head().with_context(|| "Failed to get HEAD reference")?;
-
-  let tree = head.peel_to_tree().with_context(|| "Failed to get HEAD tree")?;
+  let repo_relative_paths = match repo.index() {
+    Ok(index) => index_file_paths(&index),
+    Err(e) => {
+      warn!(
+        "Cannot read the git index ({}). Using the files in the HEAD commit instead, \
+         so newly added files are skipped until they are committed.",
+        e.message()
+      );
+      head_file_paths(&repo)?
+    }
+  };
 
   let (cmp_workdir, cmp_root) = comparable_roots(workdir, workspace_root);
 
-  // Fast path: if workspace_root equals workdir, we can skip path normalization
-  // entirely This is the common case when running edlicense from the repository
-  // root
-  let use_fast_path = cmp_root == cmp_workdir;
-
-  tree
-    .walk(git2::TreeWalkMode::PreOrder, |root, entry| {
-      // Only include blobs (files), skip trees (directories) and commits (submodules)
-      if entry.kind() != Some(git2::ObjectType::Blob) {
-        return 0;
-      }
-
-      // Skip symlinks. On Windows, git checks them out as plain text files
-      // containing the link target (core.symlinks=false), so the filesystem-level
-      // symlink check won't catch them and we'd write a header into the link.
-      if entry.filemode() == i32::from(git2::FileMode::Link) {
-        return 0;
-      }
-
-      if let Some(name) = entry.name() {
-        // Skip . and .. entries
-        if name != "." && name != ".." {
-          let repo_relative_path = if root.is_empty() {
-            PathBuf::from(name)
-          } else {
-            PathBuf::from(root).join(name)
-          };
-
-          if use_fast_path {
-            // Fast path: repo-relative path is already workspace-relative
-            tracked_files.insert(repo_relative_path);
-          } else {
-            // Slow path: need to convert through absolute path
-            let abs_path = cmp_workdir.join(&repo_relative_path);
-            let rel_path = abs_path
-              .strip_prefix(&cmp_root)
-              .ok()
-              .map(|path| path.to_path_buf())
-              .or_else(|| pathdiff::diff_paths(&abs_path, &cmp_root))
-              .unwrap_or_else(|| repo_relative_path.clone());
-            tracked_files.insert(rel_path);
-          }
-        }
-      }
-      0
-    })
-    .with_context(|| "Failed to walk tree")?;
+  // When the workspace root is the repository root (the common case), the paths
+  // are already workspace-relative.
+  let tracked_files: HashSet<PathBuf> = if cmp_root == cmp_workdir {
+    repo_relative_paths.into_iter().collect()
+  } else {
+    repo_relative_paths
+      .into_iter()
+      .map(|path| pathdiff::diff_paths(cmp_workdir.join(&path), &cmp_root).unwrap_or(path))
+      .collect()
+  };
 
   debug!("Found {} tracked files", tracked_files.len());
 

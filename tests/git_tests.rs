@@ -1,5 +1,6 @@
 mod common;
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 
@@ -95,6 +96,61 @@ fn test_get_git_tracked_files() -> Result<()> {
 
   // Keep temp directory in scope until the end of the test
   drop(temp_dir);
+
+  Ok(())
+}
+
+#[test]
+fn test_get_git_tracked_files_reads_the_index() -> Result<()> {
+  if !is_git_available() {
+    println!("Skipping git test because git command is not available");
+    return Ok(());
+  }
+
+  let temp_dir = init_temp_git_repo()?;
+  fs::write(temp_dir.path().join("staged.rs"), "fn staged() {}")?;
+  fs::write(temp_dir.path().join("untracked.rs"), "fn untracked() {}")?;
+  run_git(temp_dir.path(), &["add", "staged.rs"])?;
+  run_git(temp_dir.path(), &["rm", "--cached", "initial.txt"])?;
+
+  let tracked_files = git::get_git_tracked_files(temp_dir.path())?;
+  assert_eq!(tracked_files, HashSet::from([PathBuf::from("staged.rs")]));
+
+  Ok(())
+}
+
+#[test]
+fn test_get_git_tracked_files_without_commits() -> Result<()> {
+  if !is_git_available() {
+    println!("Skipping git test because git command is not available");
+    return Ok(());
+  }
+
+  let temp_dir = tempdir()?;
+  init_git_repo(temp_dir.path())?;
+  assert!(git::get_git_tracked_files(temp_dir.path())?.is_empty());
+
+  fs::write(temp_dir.path().join("staged.rs"), "fn staged() {}")?;
+  run_git(temp_dir.path(), &["add", "staged.rs"])?;
+  let tracked_files = git::get_git_tracked_files(temp_dir.path())?;
+  assert_eq!(tracked_files, HashSet::from([PathBuf::from("staged.rs")]));
+
+  Ok(())
+}
+
+/// libgit2 cannot read a split index, so tracked files come from HEAD.
+#[test]
+fn test_get_git_tracked_files_falls_back_to_head_for_unreadable_index() -> Result<()> {
+  if !is_git_available() {
+    println!("Skipping git test because git command is not available");
+    return Ok(());
+  }
+
+  let temp_dir = init_temp_git_repo()?;
+  run_git(temp_dir.path(), &["update-index", "--split-index"])?;
+
+  let tracked_files = git::get_git_tracked_files(temp_dir.path())?;
+  assert_eq!(tracked_files, HashSet::from([PathBuf::from("initial.txt")]));
 
   Ok(())
 }

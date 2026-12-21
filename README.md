@@ -473,7 +473,7 @@ For more details and examples, see [.licenseignore Files](https://github.com/edd
 
 ## Git Repository Integration
 
-By default, when running in a git repository, `edlicense` will only process files that are tracked by git. This helps ensure that only files that are part of your project get license headers, while ignoring build artifacts, temporary files, and other untracked files.
+By default, when running in a git repository, `edlicense` will only process files that are tracked by git. This helps ensure that only files that are part of your project get license headers, while ignoring build artifacts, temporary files, and other untracked files. Files that you have staged with `git add` but not yet committed count as tracked.
 
 > **Important**: When git detection mode is enabled, `edlicense` uses your current working directory (`$CWD`) to determine whether it should only look at tracked files. You should always run edlicense from inside the git repository for correct operation.
 
