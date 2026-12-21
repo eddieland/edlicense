@@ -1,0 +1,22 @@
+# Hooks for prek (https://prek.j178.dev) and pre-commit (https://pre-commit.com). See examples/prek.md.
+#
+# edlicense needs a license template, so users must set `args: [--license-file, <FILE>]`. The mode flag is in `entry`
+# because a user's `args` replace the ones given here. edlicense runs its own threads, hence `require_serial`.
+#
+# `--git-only=false` is needed: git-only mode reads the tracked files from HEAD, so it would skip newly added files and
+# fail on a repository's first commit. The hook runner passes only files that git knows about, so nothing else is read.
+- id: edlicense
+  name: edlicense (check license headers)
+  description: Fail if a file has no license header or an outdated copyright year.
+  entry: edlicense --dry-run --git-only=false
+  language: rust
+  types: [text]
+  require_serial: true
+
+- id: edlicense-fix
+  name: edlicense (fix license headers)
+  description: Add missing license headers and update outdated copyright years.
+  entry: edlicense --modify --git-only=false
+  language: rust
+  types: [text]
+  require_serial: true

@@ -57,35 +57,9 @@ if [ -n "$FILES" ]; then
 fi
 ```
 
-## Using with Pre-commit Framework
+## Using with prek or the pre-commit Framework
 
-If you're using the [pre-commit framework](https://pre-commit.com/), you can add edlicense to your `.pre-commit-config.yaml`:
-
-```yaml
-repos:
-  - repo: local
-    hooks:
-      - id: edlicense
-        name: Check license headers
-        entry: edlicense
-        language: system
-        args: [--dry-run, --verbose]
-        types: [file] # You may want to limit this to specific file types
-```
-
-For auto-fixing with the pre-commit framework:
-
-```yaml
-repos:
-  - repo: local
-    hooks:
-      - id: edlicense-fix
-        name: Fix license headers
-        entry: edlicense
-        language: system
-        args: [--modify, --verbose]
-        types: [file] # You may want to limit this to specific file types
-```
+[prek](https://prek.j178.dev) and the [pre-commit framework](https://pre-commit.com/) can install and run edlicense for you, so no hand-written script is needed. See [Using edlicense with prek](prek.md) for the setup and examples for both.
 
 ## Docker Integration
 

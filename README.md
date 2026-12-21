@@ -498,7 +498,26 @@ If you run `edlicense` from outside your git repository while using git detectio
 
 For more details and examples, see [Git Integration](https://github.com/eddieland/edlicense/blob/main/examples/git_integration.md).
 
-For information on using edlicense in pre-commit hooks, see [Pre-commit Hooks](https://github.com/eddieland/edlicense/blob/main/examples/pre_commit_hook.md).
+## prek and pre-commit
+
+[prek](https://prek.j178.dev) can run `edlicense` on the files in each commit. Add this to `prek.toml`, then run `prek install`:
+
+```toml
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "edlicense-fix"
+name = "edlicense (fix license headers)"
+language = "python"
+additional_dependencies = ["edlicense==0.7.1"]
+entry = "edlicense --modify --git-only=false"
+args = ["--license-file", "license.txt"]
+types = ["text"]
+require_serial = true
+```
+
+This installs the prebuilt binary from PyPI. For check-only hooks, CI, the hooks that this repository provides, and pre-commit's YAML format, see [Using edlicense with prek](https://github.com/eddieland/edlicense/blob/main/examples/prek.md). For hand-written git hooks, see [Pre-commit Hooks](https://github.com/eddieland/edlicense/blob/main/examples/pre_commit_hook.md).
 
 ## Supported File Types
 
