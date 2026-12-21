@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use tracing::{debug, info};
 
@@ -117,6 +117,9 @@ enum CommentStyleEntry {
 /// Intermediate raw config for deserialization before alias resolution.
 #[derive(Debug, Deserialize)]
 struct RawConfig {
+  #[serde(default, rename = "license-file")]
+  license_file: Option<PathBuf>,
+
   #[serde(default, rename = "comment-styles")]
   comment_styles: HashMap<String, CommentStyleEntry>,
 
@@ -168,6 +171,7 @@ impl RawConfig {
       .collect::<Result<HashMap<_, _>, ConfigError>>()?;
 
     Ok(Config {
+      license_file: self.license_file,
       comment_styles,
       filenames,
       extensions: self.extensions,
@@ -200,6 +204,12 @@ fn resolve_entry(key: &str, entry: CommentStyleEntry) -> Result<CommentStyleConf
 /// user-configurable options for comment styles and extension filtering.
 #[derive(Debug, Default, Deserialize)]
 pub struct Config {
+  /// License template to use when `--license-file` is not given. A relative
+  /// path in the config file is relative to that file, so it means the same
+  /// thing from any directory; `Config::load` resolves it.
+  #[serde(default, rename = "license-file")]
+  pub license_file: Option<PathBuf>,
+
   /// Custom comment styles for file extensions.
   /// Keys are file extensions without the leading dot (e.g., "java", "xyz").
   #[serde(default, rename = "comment-styles")]
@@ -354,7 +364,12 @@ impl Config {
     config.validate()?;
 
     // Normalize keys to lowercase for case-insensitive matching
-    let config = config.normalize();
+    let mut config = config.normalize();
+
+    // `join` keeps an absolute path as it is.
+    if let (Some(license_file), Some(config_dir)) = (config.license_file.take(), path.parent()) {
+      config.license_file = Some(config_dir.join(license_file));
+    }
 
     debug!("Loaded {} comment style overrides", config.comment_styles.len());
 
@@ -419,6 +434,7 @@ impl Config {
     Self {
       comment_styles,
       filenames,
+      license_file: self.license_file,
       extensions: self.extensions,
       detection: self.detection,
     }
@@ -504,6 +520,19 @@ pub fn load_config(explicit_path: Option<&Path>, workspace_root: &Path, no_confi
   if no_config {
     debug!("Config file discovery disabled (--no-config)");
     return Ok(None);
+  }
+
+  // A config file that was asked for must exist. Falling back to another one, or
+  // to none, would silently check with the wrong settings.
+  if let Some(path) = explicit_path {
+    if !path.exists() {
+      bail!("Config file not found: {}", path.display());
+    }
+  } else if let Some(path) = std::env::var_os(CONFIG_ENV_VAR).filter(|path| !path.is_empty()) {
+    let path = PathBuf::from(path);
+    if !path.exists() {
+      bail!("Config file not found: {} (from {CONFIG_ENV_VAR})", path.display());
+    }
   }
 
   match discover_config_path(explicit_path, workspace_root) {
@@ -613,6 +642,26 @@ mod tests {
   }
 
   #[test]
+  fn test_license_file_is_relative_to_the_config_file() {
+    let temp_dir = TempDir::new().expect("create temp dir");
+    let config_path = temp_dir.path().join(".edlicense.toml");
+    std::fs::write(&config_path, "license-file = \"legal/header.txt\"\n").expect("write config");
+
+    let config = Config::load(&config_path).expect("load should succeed");
+    assert_eq!(config.license_file, Some(temp_dir.path().join("legal/header.txt")));
+  }
+
+  #[test]
+  fn test_load_config_errors_when_explicit_path_is_missing() {
+    let temp_dir = TempDir::new().expect("create temp dir");
+    std::fs::write(temp_dir.path().join(DEFAULT_CONFIG_FILENAME), "").expect("write config");
+
+    let missing = temp_dir.path().join("missing.toml");
+    assert!(load_config(Some(&missing), temp_dir.path(), false).is_err());
+    assert!(load_config(None, temp_dir.path(), false).is_ok());
+  }
+
+  #[test]
   fn test_load_config_file_not_found() {
     let result = Config::load(Path::new("/nonexistent/path/.edlicense.toml"));
     assert!(result.is_err());
@@ -672,6 +721,7 @@ mod tests {
     assert!(!empty_config.has_overrides());
 
     let config_with_styles = Config {
+      license_file: None,
       comment_styles: {
         let mut map = HashMap::new();
         map.insert("rs".to_string(), CommentStyleConfig::line("// "));
@@ -684,6 +734,7 @@ mod tests {
     assert!(config_with_styles.has_overrides());
 
     let config_with_filenames = Config {
+      license_file: None,
       comment_styles: HashMap::new(),
       filenames: {
         let mut map = HashMap::new();
@@ -765,6 +816,7 @@ mod tests {
   #[test]
   fn test_validate_extension_include_leading_dot() {
     let config = Config {
+      license_file: None,
       comment_styles: HashMap::new(),
       filenames: HashMap::new(),
       extensions: ExtensionConfig {
@@ -783,6 +835,7 @@ mod tests {
   #[test]
   fn test_validate_extension_exclude_leading_dot() {
     let config = Config {
+      license_file: None,
       comment_styles: HashMap::new(),
       filenames: HashMap::new(),
       extensions: ExtensionConfig {
@@ -804,6 +857,7 @@ mod tests {
     assert!(!empty_config.has_extension_filter());
 
     let config_with_include = Config {
+      license_file: None,
       comment_styles: HashMap::new(),
       filenames: HashMap::new(),
       extensions: ExtensionConfig {
@@ -815,6 +869,7 @@ mod tests {
     assert!(config_with_include.has_extension_filter());
 
     let config_with_exclude = Config {
+      license_file: None,
       comment_styles: HashMap::new(),
       filenames: HashMap::new(),
       extensions: ExtensionConfig {
@@ -941,6 +996,7 @@ mod tests {
   fn test_merge_cli_overrides_takes_precedence() {
     // Create a config with java using block comments
     let mut config = Config {
+      license_file: None,
       comment_styles: {
         let mut map = HashMap::new();
         map.insert("java".to_string(), CommentStyleConfig::block("/*", " * ", " */"));
@@ -968,6 +1024,7 @@ mod tests {
   fn test_merge_cli_overrides_preserves_other_config() {
     // Create a config with java and python
     let mut config = Config {
+      license_file: None,
       comment_styles: {
         let mut map = HashMap::new();
         map.insert("java".to_string(), CommentStyleConfig::block("/*", " * ", " */"));

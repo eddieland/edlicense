@@ -12,7 +12,7 @@ use chrono::Datelike;
 use clap::Args;
 use tracing::debug;
 
-use crate::config::{CliOverrides, Config, load_config};
+use crate::config::{CliOverrides, Config, DEFAULT_CONFIG_FILENAME, load_config};
 use crate::diff::DiffManager;
 use crate::file_filter::ExtensionFilter;
 use crate::info_log;
@@ -20,7 +20,7 @@ use crate::license_detection::ContentBasedLicenseDetector;
 use crate::logging::{ColorMode, init_tracing, set_quiet, set_verbose};
 use crate::output::{
   CategorizedReports, print_added_files, print_all_files_ok, print_blank_line, print_hint, print_missing_files,
-  print_outdated_files, print_start_message, print_summary, print_updated_files,
+  print_no_files, print_outdated_files, print_start_message, print_summary, print_updated_files,
 };
 use crate::processor::{Processor, ProcessorConfig};
 use crate::report::{ProcessingSummary, ReportFormat, ReportGenerator};
@@ -32,7 +32,7 @@ use crate::workspace::resolve_workspace;
 #[derive(Args, Debug, Default)]
 pub struct CheckArgs {
   /// File or directory patterns to process. Directories are processed
-  /// recursively.
+  /// recursively [default: the current directory]
   #[arg(required = false)]
   pub patterns: Vec<String>,
 
@@ -72,7 +72,7 @@ pub struct CheckArgs {
   #[arg(long, short = 'o', value_name = "FILE")]
   pub save_diff: Option<PathBuf>,
 
-  /// Custom license file to use
+  /// License file to use (default: `license-file` in the config file)
   #[arg(long, short = 'f', required = false, value_name = "FILE")]
   pub license_file: Option<PathBuf>,
 
@@ -166,19 +166,27 @@ pub struct CheckArgs {
 impl CheckArgs {
   /// Validate the arguments and return an error if invalid
   fn validate(&self) -> Result<(), String> {
-    if self.patterns.is_empty() {
-      return Err("Missing required argument: <PATTERNS>...".to_string());
-    }
-    // --license-file is not required in plan-tree mode
-    if self.license_file.is_none() && !self.plan_tree {
-      return Err("Missing required argument: --license-file <FILE>".to_string());
+    // A mistyped path would otherwise select no files, and pass. A glob that
+    // matches nothing is allowed.
+    let missing: Vec<&str> = self
+      .patterns
+      .iter()
+      .map(String::as_str)
+      .filter(|pattern| !pattern.contains(['*', '?', '[']) && std::fs::symlink_metadata(pattern).is_err())
+      .collect();
+    if !missing.is_empty() {
+      return Err(format!("No such file or directory: {}", missing.join(", ")));
     }
     Ok(())
   }
 }
 
 /// Run the check command with the given arguments
-pub fn run_check(args: CheckArgs) -> Result<()> {
+pub fn run_check(mut args: CheckArgs) -> Result<()> {
+  if args.patterns.is_empty() {
+    args.patterns.push(".".to_string());
+  }
+
   // Validate arguments
   if let Err(e) = args.validate() {
     eprintln!("ERROR: {e}");
@@ -229,9 +237,6 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
 
   let license_data = LicenseData { year };
 
-  // Safe to unwrap because we validated above
-  let license_file = args.license_file.as_ref().expect("a license file");
-
   // Determine mode (dry run is default if neither is specified or if dry_run is
   // explicitly set)
   let check_only = args.dry_run || !args.modify;
@@ -258,8 +263,17 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
   let mut config = load_config(args.config.as_deref(), &workspace_root, args.no_config)?;
 
   if config.is_some() {
-    debug!("Using configuration file for comment style overrides");
+    debug!("Using configuration file");
   }
+
+  // The CLI flag takes precedence over the config file
+  let Some(license_file) = args
+    .license_file
+    .or_else(|| config.as_ref().and_then(|c| c.license_file.clone()))
+  else {
+    eprintln!("ERROR: No license file. Pass --license-file <FILE>, or set `license-file` in {DEFAULT_CONFIG_FILENAME}");
+    process::exit(1);
+  };
 
   // Parse and apply CLI comment style overrides
   let cli_overrides = if !args.comment_style.is_empty() {
@@ -307,7 +321,7 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
   // Create template manager with the resolver
   let mut template_manager = TemplateManager::with_resolver(resolver);
   template_manager
-    .load_template(license_file)
+    .load_template(&license_file)
     .with_context(|| format!("Failed to load license template from {}", license_file.display()))?;
 
   // Create license detector based on strict mode
@@ -358,7 +372,7 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
   // Short-circuit if no files to process
   if file_count == 0 {
     print_blank_line();
-    print_all_files_ok();
+    print_no_files();
     return Ok(());
   }
 

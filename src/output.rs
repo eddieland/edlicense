@@ -222,6 +222,15 @@ pub fn print_all_files_ok() {
   );
 }
 
+/// Print that no files were selected, so that it does not read as a pass.
+pub fn print_no_files() {
+  if is_quiet() {
+    return;
+  }
+
+  println!("No files to check.");
+}
+
 /// Print the processing summary.
 ///
 /// Format: "Summary: X OK, Y missing, Z outdated, W ignored" (check mode)

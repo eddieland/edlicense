@@ -2,6 +2,12 @@
 
 Pre-commit hooks are a powerful way to automatically check or enforce license headers before changes are committed to your repository. This guide demonstrates how to set up edlicense as part of your Git pre-commit workflow.
 
+The examples below take the license file from `.edlicense.toml` in the repository root:
+
+```toml
+license-file = "LICENSE_HEADER.txt"
+```
+
 ## Basic Pre-commit Hook Setup
 
 Create a `.git/hooks/pre-commit` file in your repository and make it executable:
