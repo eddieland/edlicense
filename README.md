@@ -74,6 +74,26 @@ Benchmark methodology and raw results are available in `benchmarks/`. Performanc
 
 ## Installation
 
+### From PyPI
+
+With [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/):
+
+```bash
+uv tool install edlicense    # or: pipx install edlicense
+uvx edlicense --help         # run once without installing
+```
+
+The package on PyPI holds only the binary, so it needs no Python at run time. There are wheels for Linux (x86_64, aarch64; glibc and musl), macOS (x86_64, aarch64) and Windows (x86_64). On other platforms pip builds from the source distribution, which needs a Rust toolchain.
+
+### From npm
+
+```bash
+npm install --global edlicense
+npx edlicense --help         # run once without installing
+```
+
+npm installs only the binary for your platform, from a package such as `edlicense-linux-x64`, and runs no install script. The same platforms as PyPI are covered.
+
 ### From crates.io
 
 ```bash
@@ -82,7 +102,7 @@ cargo install edlicense
 
 ### Pre-built binaries
 
-Each [GitHub release](https://github.com/eddieland/edlicense/releases) includes standalone binaries for Linux (x86_64, x86_64 musl, aarch64), macOS (x86_64, aarch64) and Windows (`edlicense-windows-x86_64.exe`).
+Each [GitHub release](https://github.com/eddieland/edlicense/releases) includes standalone binaries for Linux (x86_64, x86_64 musl, aarch64, aarch64 musl), macOS (x86_64, aarch64) and Windows (`edlicense-windows-x86_64.exe`). The musl builds are statically linked, so they run on any distribution.
 
 ### From source
 
@@ -169,7 +189,7 @@ The Docker setup provides three image tags from the same Dockerfile:
 
 3. **Debug image** (`edlicense:debug`): A development image containing the full Rust toolchain, source code, and development tools, useful for debugging and development.
 
-For advanced Docker usage, including building downstream images and handling file permissions, see [Docker Usage Examples](examples/docker_usage.md).
+For advanced Docker usage, including building downstream images and handling file permissions, see [Docker Usage Examples](https://github.com/eddieland/edlicense/blob/main/examples/docker_usage.md).
 
 ## Usage
 
@@ -449,7 +469,7 @@ export GLOBAL_LICENSE_IGNORE=/path/to/global/licenseignore
 edlicense src/
 ```
 
-For more details and examples, see [.licenseignore Files](examples/licenseignore.md).
+For more details and examples, see [.licenseignore Files](https://github.com/eddieland/edlicense/blob/main/examples/licenseignore.md).
 
 ## Git Repository Integration
 
@@ -476,9 +496,9 @@ edlicense --git-only --ratchet "origin/main" src/
 
 If you run `edlicense` from outside your git repository while using git detection mode, it will not be able to properly identify git-tracked files, which may result in no files being processed or incorrect files being processed.
 
-For more details and examples, see [Git Integration](examples/git_integration.md).
+For more details and examples, see [Git Integration](https://github.com/eddieland/edlicense/blob/main/examples/git_integration.md).
 
-For information on using edlicense in pre-commit hooks, see [Pre-commit Hooks](examples/pre_commit_hook.md).
+For information on using edlicense in pre-commit hooks, see [Pre-commit Hooks](https://github.com/eddieland/edlicense/blob/main/examples/pre_commit_hook.md).
 
 ## Supported File Types
 
