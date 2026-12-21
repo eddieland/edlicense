@@ -99,10 +99,6 @@ fn test_get_git_tracked_files() -> Result<()> {
   Ok(())
 }
 
-/// The workspace root may be spelled differently from the workdir libgit2
-/// reports (8.3 short names or letter case on Windows, symlinked paths on Unix).
-/// Tracked paths must still come back relative to the workspace root.
-#[cfg(unix)]
 // A pre-commit hook runs before the commit exists, so files that are only staged must count as tracked.
 #[test]
 fn test_get_git_tracked_files_reads_the_index() -> Result<()> {
@@ -143,6 +139,10 @@ fn test_get_git_tracked_files_before_the_first_commit() -> Result<()> {
   Ok(())
 }
 
+/// The workspace root may be spelled differently from the workdir libgit2
+/// reports (8.3 short names or letter case on Windows, symlinked paths on Unix).
+/// Tracked paths must still come back relative to the workspace root.
+#[cfg(unix)]
 #[test]
 fn test_get_git_tracked_files_with_differently_spelled_root() -> Result<()> {
   if !is_git_available() {
