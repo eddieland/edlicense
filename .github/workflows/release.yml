@@ -533,9 +533,10 @@ jobs:
         with:
           skip-existing: true
 
-  # Trusted publishing, as for PyPI, from the `npm` environment, with provenance. npm lets a package trust a workflow
-  # only once the package exists, so the first release publishes with the `npm` environment's NPM_TOKEN secret, an
-  # npm granular access token. Then make this workflow a trusted publisher of each package and delete the secret.
+  # Trusted publishing, as for PyPI, from the `npm` environment, with provenance, so no token is stored. npm lets a
+  # package trust a workflow only once the package exists, so a new package (a new platform, say) first needs a
+  # placeholder version published by hand, then `npm trust github <package> --file release.yml --repo
+  # eddieland/edlicense --env npm --allow-publish`. npm drops that trust if no release uses it within 2 days.
   npm:
     name: Publish to npm
     needs: release
@@ -570,8 +571,6 @@ jobs:
 
       # The platform packages go first, so `edlicense` never depends on a version that is not there yet.
       - name: Publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           # edlicense-linux-x64-1.2.3.tgz and the like, then edlicense-1.2.3.tgz.
           for tarball in npm-tarballs/edlicense-[a-z]*.tgz npm-tarballs/edlicense-[0-9]*.tgz; do
