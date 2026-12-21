@@ -4,7 +4,7 @@
 
 ## Quick Start
 
-1. Create a license template, for example `license.txt`. edlicense has no default template, so every hook must set `--license-file`:
+1. Create a license template, for example `license.txt`. edlicense has no default template, so every hook must set `--license-file`. After v0.7.1, you can leave it out and set `license-file` in `.edlicense.toml` instead:
 
    ```text
    Copyright (c) {{year}} Example Corp

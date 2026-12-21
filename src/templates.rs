@@ -622,6 +622,7 @@ mod tests {
     comment_styles.insert("java".to_string(), CommentStyleConfig::line("// "));
 
     let config = Config {
+      license_file: None,
       comment_styles,
       filenames: HashMap::new(),
       extensions: ExtensionConfig::default(),
@@ -645,6 +646,7 @@ mod tests {
     comment_styles.insert("xyz".to_string(), CommentStyleConfig::line("## "));
 
     let config = Config {
+      license_file: None,
       comment_styles,
       filenames: HashMap::new(),
       extensions: ExtensionConfig::default(),
@@ -667,6 +669,7 @@ mod tests {
     filenames.insert("justfile".to_string(), CommentStyleConfig::line("# "));
 
     let config = Config {
+      license_file: None,
       comment_styles: HashMap::new(),
       filenames,
       extensions: ExtensionConfig::default(),
@@ -689,6 +692,7 @@ mod tests {
     filenames.insert("*.cmake.in".to_string(), CommentStyleConfig::line("# "));
 
     let config = Config {
+      license_file: None,
       comment_styles: HashMap::new(),
       filenames,
       extensions: ExtensionConfig::default(),
@@ -708,6 +712,7 @@ mod tests {
   #[test]
   fn test_configurable_resolver_falls_back_to_builtin() {
     let config = Config {
+      license_file: None,
       comment_styles: HashMap::new(),
       filenames: HashMap::new(),
       extensions: ExtensionConfig::default(),
@@ -736,6 +741,7 @@ mod tests {
   #[test]
   fn test_configurable_resolver_unknown_extension_returns_none() {
     let config = Config {
+      license_file: None,
       comment_styles: HashMap::new(),
       filenames: HashMap::new(),
       extensions: ExtensionConfig::default(),
@@ -755,6 +761,7 @@ mod tests {
     comment_styles.insert("rs".to_string(), CommentStyleConfig::line("## "));
 
     let config = Config {
+      license_file: None,
       comment_styles,
       filenames: HashMap::new(),
       extensions: ExtensionConfig::default(),
@@ -819,6 +826,7 @@ mod tests {
     comment_styles.insert("rs".to_string(), CommentStyleConfig::line("## "));
 
     let config = Config {
+      license_file: None,
       comment_styles,
       filenames: HashMap::new(),
       extensions: ExtensionConfig::default(),

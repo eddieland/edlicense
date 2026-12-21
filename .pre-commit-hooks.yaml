@@ -1,6 +1,7 @@
 # Hooks for prek (https://prek.j178.dev) and pre-commit (https://pre-commit.com). See examples/prek.md.
 #
-# edlicense needs a license template, so users must set `args: [--license-file, <FILE>]`. The mode flag is in `entry`
+# edlicense needs a license template, so users must set `license-file` in `.edlicense.toml`, or
+# `args: [--license-file, <FILE>]`. The mode flag is in `entry`
 # because a user's `args` replace the ones given here. edlicense runs its own threads, hence `require_serial`.
 #
 # `--git-only=false` is needed: git-only mode reads the tracked files from HEAD, so it would skip newly added files and
