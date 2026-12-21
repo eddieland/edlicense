@@ -572,8 +572,10 @@ jobs:
       # The platform packages go first, so `edlicense` never depends on a version that is not there yet.
       - name: Publish
         run: |
-          # edlicense-linux-x64-1.2.3.tgz and the like, then edlicense-1.2.3.tgz.
-          for tarball in npm-tarballs/edlicense-[a-z]*.tgz npm-tarballs/edlicense-[0-9]*.tgz; do
+          # edlicense-linux-x64-1.2.3.tgz and the like, the scoped Windows package (npm packs it as
+          # eddieland-edlicense-win32-x64-1.2.3.tgz), then edlicense-1.2.3.tgz.
+          for tarball in npm-tarballs/edlicense-[a-z]*.tgz npm-tarballs/eddieland-edlicense-*.tgz \
+            npm-tarballs/edlicense-[0-9]*.tgz; do
             manifest=$(tar -xzOf "$tarball" package/package.json)
             name=$(jq -r .name <<<"$manifest")
             version=$(jq -r .version <<<"$manifest")

@@ -13,13 +13,15 @@ import { fileURLToPath } from "node:url";
 
 // Each npm platform package and the release binary it carries. `os` and `cpu` use Node's names, which the launcher
 // reads from `process.platform` and `process.arch`. The Linux binaries are linked statically against musl, so they
-// run on glibc and musl distributions alike.
+// run on glibc and musl distributions alike. A package is called `edlicense-<os>-<cpu>` unless `name` says otherwise:
+// npm's spam filter refuses `edlicense-win32-x64`, so that one is under the maintainer's scope. The launcher has the
+// same exception.
 const PLATFORMS = [
   { os: "linux", cpu: "x64", binary: "edlicense-linux-x86_64-musl" },
   { os: "linux", cpu: "arm64", binary: "edlicense-linux-aarch64-musl" },
   { os: "darwin", cpu: "x64", binary: "edlicense-macos-x86_64" },
   { os: "darwin", cpu: "arm64", binary: "edlicense-macos-aarch64" },
-  { os: "win32", cpu: "x64", binary: "edlicense-windows-x86_64.exe" },
+  { os: "win32", cpu: "x64", binary: "edlicense-windows-x86_64.exe", name: "@eddieland/edlicense-win32-x64" },
 ];
 
 const [binariesDir, outDir] = process.argv.slice(2);
@@ -48,15 +50,14 @@ function writePackage(dir, manifest) {
 }
 
 const optionalDependencies = {};
-for (const { os, cpu, binary } of PLATFORMS) {
-  const name = `edlicense-${os}-${cpu}`;
+for (const { os, cpu, binary, name = `edlicense-${os}-${cpu}` } of PLATFORMS) {
   const source = path.join(binariesDir, binary);
   if (!existsSync(source)) {
     console.error(`missing ${source}, the binary for ${name}`);
     process.exit(1);
   }
 
-  const dir = path.join(outDir, name);
+  const dir = path.join(outDir, `edlicense-${os}-${cpu}`);
   writePackage(dir, {
     name,
     version,

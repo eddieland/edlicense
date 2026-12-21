@@ -7,7 +7,9 @@
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 
-const platformPackage = `edlicense-${process.platform}-${process.arch}`;
+// npm refuses the name `edlicense-win32-x64`, so the Windows package has a scope. npm/build.mjs names it the same way.
+const scope = process.platform === "win32" ? "@eddieland/" : "";
+const platformPackage = `${scope}edlicense-${process.platform}-${process.arch}`;
 const executable = process.platform === "win32" ? "edlicense.exe" : "edlicense";
 
 let binary;
