@@ -20,7 +20,7 @@
    id = "edlicense-fix"
    name = "edlicense (fix license headers)"
    language = "python"
-   additional_dependencies = ["edlicense==0.7.1"]
+   additional_dependencies = ["edlicense==0.8.0"]
    entry = "edlicense --modify --git-only=false"
    args = ["--license-file", "license.txt"]
    types = ["text"]
@@ -55,7 +55,7 @@ This repository provides two hooks:
 ```toml
 [[repos]]
 repo = "https://github.com/eddieland/edlicense"
-rev = "vX.Y.Z" # any release after v0.7.1
+rev = "v0.8.0"
 hooks = [{ id = "edlicense-fix", args = ["--license-file", "license.txt"] }]
 ```
 
@@ -75,7 +75,7 @@ repo = "local"
 id = "edlicense"
 name = "edlicense (check license headers)"
 language = "python"
-additional_dependencies = ["edlicense==0.7.1"]
+additional_dependencies = ["edlicense==0.8.0"]
 entry = "edlicense --dry-run --git-only=false"
 args = ["--license-file", "license.txt", "--show-diff"]
 types = ["text"]
@@ -94,7 +94,7 @@ repo = "local"
 id = "edlicense-fix"
 name = "edlicense (fix license headers)"
 language = "python"
-additional_dependencies = ["edlicense==0.7.1"]
+additional_dependencies = ["edlicense==0.8.0"]
 entry = "edlicense --modify --git-only=false"
 args = ["--license-file", "license.txt"]
 types_or = ["rust", "python"]
@@ -131,7 +131,7 @@ repos:
       - id: edlicense-fix
         name: edlicense (fix license headers)
         language: python
-        additional_dependencies: ["edlicense==0.7.1"]
+        additional_dependencies: ["edlicense==0.8.0"]
         entry: edlicense --modify --git-only=false
         args: [--license-file, license.txt]
         types: [text]
@@ -140,6 +140,6 @@ repos:
 
 ## Why These Settings
 
-- **`--git-only=false`**: In a git repository, edlicense by default processes only files that exist in the `HEAD` commit. A hook with that default would skip newly added files without a warning. prek already passes only files that git knows about, so turning it off is safe.
+- **`--git-only=false`**: In a git repository, edlicense by default processes only the files in git's index. It cannot read a sparse or split index, and uses the `HEAD` commit instead, so a hook with that default would skip newly added files there. prek already passes only files that git knows about, so turning it off is safe.
 - **`require_serial = true`**: edlicense processes files in parallel itself. This stops prek from also starting several copies.
 - **`types = ["text"]`**: This skips binary files and symlinks. edlicense then ignores the file types it has no comment style for.

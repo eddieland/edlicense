@@ -1,6 +1,6 @@
 [package]
 name = "edlicense"
-version = "0.7.1"
+version = "0.8.0"
 authors = ["Edward Jones <e@eddie.land>"]
 categories = ["command-line-utilities", "development-tools"]
 description = "CLI that adds copyright license headers to source files and keeps their years current. An alternative to addlicense."
