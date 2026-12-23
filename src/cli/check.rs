@@ -3,7 +3,8 @@
 //! This module implements the check/modify command for license headers.
 //! This is the default command when no subcommand is specified.
 
-use std::path::PathBuf;
+use std::io::{Read as _, Write as _};
+use std::path::{Path, PathBuf};
 use std::process;
 use std::time::Instant;
 
@@ -23,11 +24,11 @@ use crate::output::{
   CategorizedReports, print_added_files, print_all_files_ok, print_blank_line, print_hint, print_missing_files,
   print_no_files, print_outdated_files, print_start_message, print_summary, print_updated_files,
 };
-use crate::processor::{Processor, ProcessorConfig};
+use crate::processor::{ContentStatus, Processor, ProcessorConfig};
 use crate::report::{FileReport, ProcessingSummary, ReportFormat, ReportGenerator};
 use crate::templates::{LicenseData, TemplateManager, create_resolver};
 use crate::tree::print_tree;
-use crate::workspace::resolve_workspace;
+use crate::workspace::{absolutize_file, resolve_workspace, resolve_workspace_for_file};
 
 /// What to print to stdout
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
@@ -166,6 +167,16 @@ pub struct CheckArgs {
   )]
   pub output_format: OutputFormat,
 
+  /// Read one file from stdin, as if it were at this path, and never touch the
+  /// path itself. With --modify, print the file with its header to stdout
+  #[arg(
+    long,
+    visible_alias = "stdin-filename",
+    value_name = "PATH",
+    conflicts_with_all = ["patterns", "plan_tree", "ratchet", "git_only", "report_html", "report_json", "report_csv"]
+  )]
+  pub stdin_filepath: Option<PathBuf>,
+
   /// Generate an HTML report of license status and save to the specified path
   #[arg(long, value_name = "OUTPUT")]
   pub report_html: Option<PathBuf>,
@@ -190,14 +201,21 @@ impl CheckArgs {
   ///
   /// Text output keeps using 1 for both, as it always has.
   pub const fn error_exit_code(&self) -> i32 {
-    match self.output_format {
-      OutputFormat::Text => 1,
-      OutputFormat::Json => 2,
+    match (self.output_format, &self.stdin_filepath) {
+      (OutputFormat::Text, None) => 1,
+      _ => 2,
     }
   }
 
   /// Validate the arguments and return an error if invalid
   fn validate(&self) -> Result<(), String> {
+    if self.stdin_filepath.is_some() && self.modify && self.output_format == OutputFormat::Json {
+      return Err(
+        "--stdin-filepath with --modify prints the file to stdout, so it can't be used with --output-format json"
+          .to_string(),
+      );
+    }
+
     // A mistyped path would otherwise select no files, and pass. A glob that
     // matches nothing is allowed.
     let missing: Vec<&str> = self
@@ -215,7 +233,7 @@ impl CheckArgs {
 
 /// Run the check command with the given arguments
 pub fn run_check(mut args: CheckArgs) -> Result<()> {
-  if args.patterns.is_empty() {
+  if args.patterns.is_empty() && args.stdin_filepath.is_none() {
     args.patterns.push(".".to_string());
   }
 
@@ -232,8 +250,9 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
   init_tracing(args.quiet, args.verbose);
 
   // Set verbose mode for output formatting and info_log! macro
-  if json {
-    // Nothing but the document may reach stdout. Logs still go to stderr.
+  if json || (args.stdin_filepath.is_some() && args.modify) {
+    // Nothing but the document or the file may reach stdout. Logs still go to
+    // stderr.
     set_quiet();
   } else if args.verbose > 0 {
     set_verbose();
@@ -282,10 +301,14 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
   let diff_manager = DiffManager::new(args.show_diff, args.save_diff);
   diff_manager.init()?;
 
-  let workspace = resolve_workspace(&args.patterns)?;
+  let workspace = match &args.stdin_filepath {
+    Some(path) => resolve_workspace_for_file(path)?,
+    None => resolve_workspace(&args.patterns)?,
+  };
   let workspace_root = workspace.root().to_path_buf();
 
-  let git_only = args.git_only.unwrap_or_else(|| workspace.is_git());
+  // The one file on stdin was asked for by name, and may be new
+  let git_only = args.stdin_filepath.is_none() && args.git_only.unwrap_or_else(|| workspace.is_git());
   if git_only {
     if workspace.is_git() {
       info_log!("Git repository detected, only processing tracked files");
@@ -397,6 +420,10 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
     license_detector,
     ..ProcessorConfig::new(template_manager, license_data, workspace_root.clone())
   })?;
+
+  if let Some(path) = &args.stdin_filepath {
+    return run_stdin(&processor, path, &workspace_root, check_only, json);
+  }
 
   // Collect files to get count for start message.
   // When using git-list mode, collect once and reuse for processing to avoid
@@ -540,6 +567,57 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
     process::exit(1);
   }
 
+  Ok(())
+}
+
+/// Check or fix the one file that is on stdin.
+///
+/// Editors and formatters replace their buffer with what this prints in modify
+/// mode, so it prints the whole file whenever it exits with 0, also when there
+/// is nothing to change or the file is ignored.
+fn run_stdin(processor: &Processor, path: &Path, workspace_root: &Path, check_only: bool, json: bool) -> Result<()> {
+  let mut content = String::new();
+  std::io::stdin()
+    .read_to_string(&mut content)
+    .with_context(|| format!("Failed to read {} from stdin", path.display()))?;
+
+  let path = absolutize_file(path)?;
+  let status = processor.process_content(&path, &content)?;
+
+  if check_only && let ContentStatus::Missing(fixed) | ContentStatus::Outdated(fixed) = &status {
+    processor.show_requested_diff(&path, &content, fixed);
+  }
+
+  if !check_only {
+    let output = match &status {
+      ContentStatus::Missing(fixed) | ContentStatus::Outdated(fixed) => fixed,
+      ContentStatus::Ok | ContentStatus::Ignored(_) => &content,
+    };
+    let mut stdout = std::io::stdout().lock();
+    return stdout
+      .write_all(output.as_bytes())
+      .and_then(|()| stdout.flush())
+      .context("Failed to write the file to stdout");
+  }
+
+  let (report, needs_change) = match status {
+    ContentStatus::Ignored(reason) => (FileReport::skipped(path, reason), false),
+    ContentStatus::Ok => (FileReport::ok(path), false),
+    ContentStatus::Missing(_) => (FileReport::missing(path), true),
+    ContentStatus::Outdated(_) => (FileReport::year_updated(path), true),
+  };
+  if json {
+    JsonOutput::new(std::slice::from_ref(&report), &[], workspace_root, check_only).print()?;
+  } else if report.has_license {
+    if needs_change {
+      print_outdated_files(&[&report], Some(workspace_root), None);
+    }
+  } else if needs_change {
+    print_missing_files(&[&report], Some(workspace_root), None);
+  }
+  if needs_change {
+    process::exit(1);
+  }
   Ok(())
 }
 
