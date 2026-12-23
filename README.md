@@ -214,6 +214,7 @@ edlicense [OPTIONS] [PATTERNS]...
 --verbose                     Verbose logging
 --ratchet <REFERENCE>         Ratchet mode: only check and format files that have changed relative to a git reference
 --preserve-years              Preserve existing years in license headers
+--strict                      Look for the text of your license, not just the word "copyright" (see Strict Mode)
 --global-ignore-file <FILE>   Path to a global license ignore file (overrides GLOBAL_LICENSE_IGNORE environment variable)
 --git-only                    Only consider files in the current git repository (default when in a git repository)
 --help                        Print help
@@ -303,16 +304,26 @@ include = ["rs", "go", "py", "js", "ts"]
 
 Extensions should not include a leading dot (use `rs`, not `.rs`).
 
+#### `[detection]`
+
+Set `strict = true` to always use [strict mode](#strict-mode):
+
+```toml
+[detection]
+strict = true
+```
+
 ### CLI Overrides
 
 CLI flags take precedence over config file settings:
 
-| CLI Flag                      | Config Equivalent    |
-| ----------------------------- | -------------------- |
-| `--license-file <FILE>`       | `license-file`       |
-| `--comment-style <EXT:STYLE>` | `[comment-styles]`   |
-| `--include-ext <EXT>`         | `extensions.include` |
-| `--exclude-ext <EXT>`         | `extensions.exclude` |
+| CLI Flag                      | Config Equivalent         |
+| ----------------------------- | ------------------------- |
+| `--license-file <FILE>`       | `license-file`            |
+| `--comment-style <EXT:STYLE>` | `[comment-styles]`        |
+| `--include-ext <EXT>`         | `extensions.include`      |
+| `--exclude-ext <EXT>`         | `extensions.exclude`      |
+| `--strict`                    | `detection.strict = true` |
 
 The `--comment-style` flag accepts the format `EXT:STYLE` where `STYLE` is a line-comment prefix:
 
@@ -430,14 +441,28 @@ To avoid accidentally replacing arbitrary 4-digit numbers, year updates only app
 | -------------------- | ------------- | ------------------------------ |
 | `Copyright (c) YEAR` | ✅ Yes        | `Copyright (c) 2024 Acme`      |
 | `Copyright © YEAR`   | ✅ Yes        | `Copyright © 2024 Acme`        |
-| `Copyright YEAR`     | ❌ No         | `Copyright 2024 Acme`          |
+| `Copyright YEAR`     | ✅ Yes        | `Copyright 2024 Acme`          |
 | Year ranges          | ❌ No         | `Copyright (c) 2020-2024 Acme` |
 
 The pattern matching is case-insensitive, so `COPYRIGHT (C) 2024` works the same as `Copyright (c) 2024`.
 
-**Why these restrictions?** The regex requires the `(c)` or `©` symbol to ensure we're matching an actual copyright statement, not some other 4-digit number in your code. Year ranges are intentionally preserved since updating `2020-2024` to `2025` would lose historical information.
+**Why these restrictions?** The regex requires the word `Copyright` right before the year (with an optional `(c)` or `©` between them) to ensure we're matching an actual copyright statement, not some other 4-digit number in your code. Year ranges are intentionally preserved since updating `2020-2024` to `2025` would lose historical information.
 
 If you use `--preserve-years`, no year updates will be performed regardless of format.
+
+## Strict Mode
+
+By default, a file counts as licensed if the word "copyright" appears in its first 1000 bytes. With `--strict` (or `strict = true` under [`[detection]`](#detection)), the file must contain the text of your license near its start:
+
+```bash
+edlicense --strict src/
+```
+
+Only the words have to match. Comment markers, punctuation, whitespace, line breaks and case are ignored, and any year or range of years matches any other. The whole header must be within the first 8 KB of the file.
+
+A file with a different copyright header counts as missing yours, so `--modify` adds your header above the existing one. Year updates then also apply to the existing one, as they do to every `Copyright YEAR` in a file, unless you use `--preserve-years`. List third-party code in [`.licenseignore`](#using-licenseignore-files) to leave it alone.
+
+In both modes, `--modify` reports an error for a file, and does not change it, if the next run would not recognize the header it is about to add. This happens if your license does not have the word "copyright" near its start (use `--strict`), or if it is too long for strict mode.
 
 ## Ratchet Mode
 
