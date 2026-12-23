@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 pub use content_transformer::ContentTransformer;
-pub use file_collector::{FileCollector, absolutize_path};
+pub use file_collector::{FileCollector, absolutize_path, align_with_workspace_root};
 pub use file_io::FileIO;
 use rayon::prelude::*;
 use tracing::{debug, trace};
@@ -155,6 +155,9 @@ pub struct Processor {
   /// Collection of file reports for generating reports
   pub file_reports: Arc<Mutex<Vec<FileReport>>>,
 
+  /// Files that could not be processed, and why
+  pub file_errors: Arc<Mutex<Vec<(PathBuf, String)>>>,
+
   /// Whether to collect report data
   collect_report_data: bool,
 
@@ -244,6 +247,7 @@ impl Processor {
       workspace_root: config.workspace_root,
       files_processed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
       file_reports: Arc::new(Mutex::new(Vec::new())),
+      file_errors: Arc::new(Mutex::new(Vec::new())),
       collect_report_data: true, // Enable report data collection by default
       license_detector,
       ignore_manager_cache: Arc::new(Mutex::new(HashMap::new())),
@@ -577,6 +581,8 @@ impl Processor {
         } else {
           tracing::warn!("Error processing {}: {}", path.display(), e);
           has_missing = true;
+          let mut errors = self.file_errors.lock().expect("mutex poisoned");
+          errors.push((path, format!("{e:#}")));
         }
       }
     }

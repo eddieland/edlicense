@@ -217,6 +217,7 @@ edlicense [OPTIONS] [PATTERNS]...
 --strict                      Look for the text of your license, not just the word "copyright" (see Strict Mode)
 --global-ignore-file <FILE>   Path to a global license ignore file (overrides GLOBAL_LICENSE_IGNORE environment variable)
 --git-only                    Only consider files in the current git repository (default when in a git repository)
+--output-format <FORMAT>      What to print to stdout: text or json [default: text]
 --help                        Print help
 --version                     Print version
 ```
@@ -556,6 +557,16 @@ require_serial = true
 ```
 
 This installs the prebuilt binary from PyPI. For check-only hooks, CI, the hooks that this repository provides, and pre-commit's YAML format, see [Using edlicense with prek](https://github.com/eddieland/edlicense/blob/main/examples/prek.md). For hand-written git hooks, see [Pre-commit Hooks](https://github.com/eddieland/edlicense/blob/main/examples/pre_commit_hook.md).
+
+## Using edlicense from other tools
+
+`--output-format json` prints one versioned JSON document to stdout, with exit codes that tell a missing header (1) from an error (2):
+
+```bash
+edlicense --output-format json src/
+```
+
+For the format, its schema and the exit codes, see [JSON Output and Exit Codes](https://github.com/eddieland/edlicense/blob/main/examples/json_output.md).
 
 ## Supported File Types
 

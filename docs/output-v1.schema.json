@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/eddieland/edlicense/main/docs/output-v1.schema.json",
+  "title": "edlicense --output-format json, version 1",
+  "type": "object",
+  "required": ["schema_version", "edlicense_version", "mode", "root", "files", "summary"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "edlicense_version": { "type": "string" },
+    "mode": {
+      "description": "check: nothing was written. modify: --modify was given.",
+      "enum": ["check", "modify"]
+    },
+    "root": {
+      "description": "Absolute path of the workspace root, with forward slashes.",
+      "type": "string"
+    },
+    "files": {
+      "description": "Only files that need attention, were changed, or could not be processed, sorted by path. Files that are fine or ignored are only counted in the summary.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "status"],
+        "properties": {
+          "path": {
+            "description": "Path relative to root, with forward slashes. Absolute if the file is outside root.",
+            "type": "string"
+          },
+          "status": {
+            "description": "missing, outdated: check mode, needs a header or a new year. added, updated: modify mode, a header was added or its year changed. error: the file could not be processed.",
+            "enum": ["missing", "outdated", "added", "updated", "error"]
+          },
+          "message": {
+            "description": "What went wrong. Only present when status is error.",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["ok", "missing", "outdated", "added", "updated", "ignored", "errors"],
+      "properties": {
+        "ok": { "type": "integer", "minimum": 0 },
+        "missing": { "type": "integer", "minimum": 0 },
+        "outdated": { "type": "integer", "minimum": 0 },
+        "added": { "type": "integer", "minimum": 0 },
+        "updated": { "type": "integer", "minimum": 0 },
+        "ignored": { "type": "integer", "minimum": 0 },
+        "errors": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

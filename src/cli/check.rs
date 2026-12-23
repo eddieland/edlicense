@@ -9,13 +9,14 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use chrono::Datelike;
-use clap::Args;
+use clap::{Args, ValueEnum};
 use tracing::debug;
 
 use crate::config::{CliOverrides, Config, DEFAULT_CONFIG_FILENAME, load_config};
 use crate::diff::DiffManager;
 use crate::file_filter::ExtensionFilter;
 use crate::info_log;
+use crate::json_output::JsonOutput;
 use crate::license_detection::ContentBasedLicenseDetector;
 use crate::logging::{ColorMode, init_tracing, set_quiet, set_verbose};
 use crate::output::{
@@ -23,10 +24,20 @@ use crate::output::{
   print_no_files, print_outdated_files, print_start_message, print_summary, print_updated_files,
 };
 use crate::processor::{Processor, ProcessorConfig};
-use crate::report::{ProcessingSummary, ReportFormat, ReportGenerator};
+use crate::report::{FileReport, ProcessingSummary, ReportFormat, ReportGenerator};
 use crate::templates::{LicenseData, TemplateManager, create_resolver};
 use crate::tree::print_tree;
 use crate::workspace::resolve_workspace;
+
+/// What to print to stdout
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum OutputFormat {
+  /// Text for people; may change between releases
+  #[default]
+  Text,
+  /// One JSON document for programs, described by docs/output-v1.schema.json
+  Json,
+}
 
 /// Arguments for the check command
 #[derive(Args, Debug, Default)]
@@ -144,6 +155,17 @@ pub struct CheckArgs {
   )]
   pub colors: ColorMode,
 
+  /// What to print to stdout. With `json`, the exit code is 0 if all is well, 1
+  /// if a file needs a header or a new year, and 2 on any error
+  #[arg(
+    long,
+    value_name = "FORMAT",
+    default_value = "text",
+    value_enum,
+    conflicts_with = "plan_tree"
+  )]
+  pub output_format: OutputFormat,
+
   /// Generate an HTML report of license status and save to the specified path
   #[arg(long, value_name = "OUTPUT")]
   pub report_html: Option<PathBuf>,
@@ -164,6 +186,16 @@ pub struct CheckArgs {
 }
 
 impl CheckArgs {
+  /// The exit code for an error, as opposed to a file that needs a header.
+  ///
+  /// Text output keeps using 1 for both, as it always has.
+  pub const fn error_exit_code(&self) -> i32 {
+    match self.output_format {
+      OutputFormat::Text => 1,
+      OutputFormat::Json => 2,
+    }
+  }
+
   /// Validate the arguments and return an error if invalid
   fn validate(&self) -> Result<(), String> {
     // A mistyped path would otherwise select no files, and pass. A glob that
@@ -187,17 +219,23 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
     args.patterns.push(".".to_string());
   }
 
+  let json = args.output_format == OutputFormat::Json;
+  let error_exit_code = args.error_exit_code();
+
   // Validate arguments
   if let Err(e) = args.validate() {
     eprintln!("ERROR: {e}");
-    process::exit(1);
+    process::exit(error_exit_code);
   }
 
   // Initialize tracing subscriber for structured logging
   init_tracing(args.quiet, args.verbose);
 
   // Set verbose mode for output formatting and info_log! macro
-  if args.verbose > 0 {
+  if json {
+    // Nothing but the document may reach stdout. Logs still go to stderr.
+    set_quiet();
+  } else if args.verbose > 0 {
     set_verbose();
   } else if args.quiet {
     set_quiet();
@@ -255,7 +293,7 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
     } else {
       eprintln!("ERROR: Git-only mode is enabled, but not in a git repository");
       eprintln!("When --git-only is enabled, you must run edlicense from inside a git repository");
-      process::exit(1);
+      process::exit(error_exit_code);
     }
   }
 
@@ -272,7 +310,7 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
     .or_else(|| config.as_ref().and_then(|c| c.license_file.clone()))
   else {
     eprintln!("ERROR: No license file. Pass --license-file <FILE>, or set `license-file` in {DEFAULT_CONFIG_FILENAME}");
-    process::exit(1);
+    process::exit(error_exit_code);
   };
 
   // Parse and apply CLI comment style overrides
@@ -281,7 +319,7 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
       Ok(overrides) => Some(overrides),
       Err(e) => {
         eprintln!("ERROR: {}", e);
-        process::exit(1);
+        process::exit(error_exit_code);
       }
     }
   } else {
@@ -369,20 +407,23 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
     None
   };
 
-  let file_count = if let Some(ref files) = collected_files {
-    files.len()
-  } else {
-    processor.collect_planned_files(&args.patterns)?.len()
-  };
+  // The count is only for the text output, and can take a second walk of the tree
+  if !json {
+    let file_count = if let Some(ref files) = collected_files {
+      files.len()
+    } else {
+      processor.collect_planned_files(&args.patterns)?.len()
+    };
 
-  // Print start message with file count
-  print_start_message(file_count, !check_only);
+    // Print start message with file count
+    print_start_message(file_count, !check_only);
 
-  // Short-circuit if no files to process
-  if file_count == 0 {
-    print_blank_line();
-    print_no_files();
-    return Ok(());
+    // Short-circuit if no files to process
+    if file_count == 0 {
+      print_blank_line();
+      print_no_files();
+      return Ok(());
+    }
   }
 
   // Start timing
@@ -403,6 +444,20 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
 
   // Create report summary
   let summary = ProcessingSummary::from_reports(&file_reports, elapsed);
+
+  if json {
+    let errors = std::mem::take(&mut *processor.file_errors.lock().expect("mutex poisoned"));
+    let output = JsonOutput::new(&file_reports, &errors, &workspace_root, check_only);
+    write_reports(
+      &args.report_html,
+      &args.report_json,
+      &args.report_csv,
+      &file_reports,
+      &summary,
+    );
+    output.print()?;
+    process::exit(output.exit_code());
+  }
 
   // Categorize reports for output
   let categorized = CategorizedReports::from_reports(&file_reports);
@@ -469,35 +524,13 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
     print_hint(hint);
   }
 
-  // Generate HTML report if requested
-  if let Some(ref output_path) = args.report_html {
-    let report_generator = ReportGenerator::new(ReportFormat::Html, output_path);
-    if let Err(e) = report_generator.generate(&file_reports, &summary) {
-      tracing::warn!("Error generating HTML report: {}", e);
-    } else {
-      info_log!("Generated HTML report at {}", output_path.display());
-    }
-  }
-
-  // Generate JSON report if requested
-  if let Some(ref output_path) = args.report_json {
-    let report_generator = ReportGenerator::new(ReportFormat::Json, output_path);
-    if let Err(e) = report_generator.generate(&file_reports, &summary) {
-      tracing::warn!("Error generating JSON report: {}", e);
-    } else {
-      info_log!("Generated JSON report at {}", output_path.display());
-    }
-  }
-
-  // Generate CSV report if requested
-  if let Some(ref output_path) = args.report_csv {
-    let report_generator = ReportGenerator::new(ReportFormat::Csv, output_path);
-    if let Err(e) = report_generator.generate(&file_reports, &summary) {
-      tracing::warn!("Error generating CSV report: {}", e);
-    } else {
-      info_log!("Generated CSV report at {}", output_path.display());
-    }
-  }
+  write_reports(
+    &args.report_html,
+    &args.report_json,
+    &args.report_csv,
+    &file_reports,
+    &summary,
+  );
 
   // Exit with non-zero code if in check mode and there are issues
   if check_only && (has_missing_license || has_outdated) {
@@ -505,6 +538,28 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
   }
 
   Ok(())
+}
+
+/// Write the reports that were asked for to their files.
+fn write_reports(
+  html: &Option<PathBuf>,
+  json: &Option<PathBuf>,
+  csv: &Option<PathBuf>,
+  file_reports: &[FileReport],
+  summary: &ProcessingSummary,
+) {
+  for (path, format) in [
+    (html, ReportFormat::Html),
+    (json, ReportFormat::Json),
+    (csv, ReportFormat::Csv),
+  ] {
+    let Some(path) = path else { continue };
+    if let Err(e) = ReportGenerator::new(format, path).generate(file_reports, summary) {
+      tracing::warn!("Error generating {} report: {}", format, e);
+    } else {
+      info_log!("Generated {} report at {}", format, path.display());
+    }
+  }
 }
 
 /// Run in plan-tree mode: show a tree of files that would be checked.
