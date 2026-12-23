@@ -404,8 +404,8 @@ impl Processor {
       .expect("mutex poisoned")
       .extend(self.file_collector.take_errors());
 
-    // Deduplicate files to prevent race conditions when overlapping patterns
-    // yield the same file (e.g., "src" and "src/main.rs" both specified)
+    // Drop files that overlapping patterns yield under the same spelling. Other
+    // names for the same file are dropped just before writing.
     let all_files: Vec<PathBuf> = all_files.into_iter().collect::<HashSet<_>>().into_iter().collect();
 
     // Filter files with ignore context and process
@@ -533,6 +533,15 @@ impl Processor {
       return Ok(false);
     }
 
+    // Two threads must never write the same file. One of them could read it while
+    // it is empty, and then write only a header. This has to come after all the
+    // filters, because they may treat two names of the same file differently.
+    let files = if self.check_only {
+      files
+    } else {
+      file_collector::deduplicate_files(files)
+    };
+
     let files_len = files.len();
     debug!("Processing {} files with rayon", files_len);
 
@@ -651,7 +660,23 @@ impl Processor {
       !has_license || !self.preserve_years
     };
 
-    let content = if needs_full_content && (prefix_bytes.len() as u64) < file_len {
+    let content = if !self.check_only && needs_full_content && prefix_content.len() as u64 != file_len {
+      // Modify mode writes this back as the whole file, and the prefix is not all
+      // of it: it ends at the read limit or at the first invalid UTF-8.
+      match FileIO::read_full_content(path) {
+        Ok(content) => content,
+        // The whole file was read, but is not valid UTF-8. That does not matter if
+        // there is nothing to write.
+        Err(_)
+          if has_license
+            && prefix_bytes.len() as u64 == file_len
+            && self.content_transformer.update_year_in_license(&prefix_content)? == prefix_content =>
+        {
+          prefix_content
+        }
+        Err(e) => return Err(anyhow::anyhow!("Not changing the file: {e:#}")),
+      }
+    } else if needs_full_content && (prefix_bytes.len() as u64) < file_len {
       FileIO::read_full_content(path)?
     } else {
       prefix_content
