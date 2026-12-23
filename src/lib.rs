@@ -24,6 +24,7 @@ pub mod diff;
 pub mod file_filter;
 pub mod git;
 pub mod ignore;
+pub mod json_output;
 pub mod license_detection;
 pub mod logging;
 pub mod output;
