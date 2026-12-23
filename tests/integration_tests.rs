@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use anyhow::Result;
-use common::{git_add_and_commit, init_git_repo, is_git_available};
+use common::{git_add_and_commit, init_git_repo, is_git_available, run_git};
 use tempfile::tempdir;
 
 // Helper function to create a test environment
@@ -704,6 +704,84 @@ fn test_ratchet_with_modify_preserve_years() -> Result<()> {
     "src/unchanged_with_license.rs should NOT have year 2025 but has:\n{}",
     unchanged_with_license_content
   );
+
+  Ok(())
+}
+
+// With `license-file` in the config, `edlicense` needs no arguments, and the path means the same from a subdirectory.
+#[test]
+fn test_license_file_from_config_needs_no_arguments() -> Result<()> {
+  if !is_git_available() {
+    println!("Skipping git test because git command is not available");
+    return Ok(());
+  }
+
+  let temp_dir = setup_test_environment()?;
+  init_git_repo(temp_dir.path())?;
+  fs::write(
+    temp_dir.path().join(".edlicense.toml"),
+    "license-file = \"license_template.txt\"\n",
+  )?;
+  run_git(temp_dir.path(), &["add", "."])?;
+
+  let (status, stdout, stderr) = run_edlicense(&[], temp_dir.path())?;
+  assert_eq!(status, 1, "stderr: {stderr}");
+  assert!(stdout.contains("main.rs"));
+  assert!(stdout.contains("external.rs"));
+
+  // From a subdirectory, only that directory is changed.
+  let (status, _, stderr) = run_edlicense(&["--modify"], &temp_dir.path().join("src"))?;
+  assert_eq!(status, 0, "stderr: {stderr}");
+  assert!(fs::read_to_string(temp_dir.path().join("src/main.rs"))?.contains("Test Company"));
+  assert!(!fs::read_to_string(temp_dir.path().join("vendor/external.rs"))?.contains("Test Company"));
+
+  Ok(())
+}
+
+#[test]
+fn test_license_file_flag_overrides_config() -> Result<()> {
+  let temp_dir = setup_test_environment()?;
+  fs::write(
+    temp_dir.path().join(".edlicense.toml"),
+    "license-file = \"missing.txt\"\n",
+  )?;
+
+  let (status, _, stderr) = run_edlicense(&["--modify"], temp_dir.path())?;
+  assert_eq!(status, 1);
+  assert!(stderr.contains("missing.txt"), "stderr: {stderr}");
+
+  let (status, _, stderr) = run_edlicense(&["--modify", "--license-file", "license_template.txt"], temp_dir.path())?;
+  assert_eq!(status, 0, "stderr: {stderr}");
+
+  Ok(())
+}
+
+#[test]
+fn test_no_license_file_is_an_error() -> Result<()> {
+  let temp_dir = setup_test_environment()?;
+  let (status, _, stderr) = run_edlicense(&["src"], temp_dir.path())?;
+  assert_eq!(status, 1);
+  assert!(stderr.contains("--license-file"), "stderr: {stderr}");
+  Ok(())
+}
+
+#[test]
+fn test_missing_path_is_an_error() -> Result<()> {
+  let temp_dir = setup_test_environment()?;
+  let license = &["--license-file", "license_template.txt"];
+
+  let (status, _, stderr) = run_edlicense(
+    &[license, &["src/licensed.rs", "nope.rs"][..]].concat(),
+    temp_dir.path(),
+  )?;
+  assert_eq!(status, 1);
+  assert!(stderr.contains("nope.rs"), "stderr: {stderr}");
+  assert!(!stderr.contains("licensed.rs"), "stderr: {stderr}");
+
+  // A glob may match nothing.
+  let (status, stdout, _) = run_edlicense(&[license, &["src/*.nope"][..]].concat(), temp_dir.path())?;
+  assert_eq!(status, 0);
+  assert!(stdout.contains("No files to check"));
 
   Ok(())
 }

@@ -194,12 +194,12 @@ For advanced Docker usage, including building downstream images and handling fil
 ## Usage
 
 ```
-edlicense [OPTIONS] <PATTERNS>...
+edlicense [OPTIONS] [PATTERNS]...
 ```
 
 ### Arguments
 
-- `<PATTERNS>...` - File or directory patterns to process. Directories are processed recursively.
+- `[PATTERNS]...` - File or directory patterns to process. Directories are processed recursively. With none, `edlicense` processes the current directory. A path that does not exist is an error; a glob that matches nothing is not.
 
 ### Options
 
@@ -208,7 +208,7 @@ edlicense [OPTIONS] <PATTERNS>...
 --modify                      Modify mode: add or update license headers in files
 --show-diff                   Show diff of changes in dry run mode
 --save-diff <FILE>            Save diff of changes to a file in dry run mode
---license-file <LICENSE_FILE> Custom license file to use
+--license-file <LICENSE_FILE> License file to use [default: `license-file` in the config file]
 --ignore <IGNORE>...          File patterns to ignore (supports glob patterns)
 --year <YEAR>                 Copyright year [default: current year]
 --verbose                     Verbose logging
@@ -224,17 +224,27 @@ Note: `--dry-run` and `--modify` are mutually exclusive options. If neither is s
 
 ## Configuration File
 
-`edlicense` supports an optional TOML configuration file (`.edlicense.toml`) for customizing comment styles and extension filtering. The config file is discovered in this order:
+`edlicense` supports an optional TOML configuration file (`.edlicense.toml`) for setting the license file, customizing comment styles and filtering extensions. The config file is discovered in this order:
 
 1. Path specified via `--config <FILE>`
 2. Path specified via the `EDLICENSE_CONFIG` environment variable
 3. `.edlicense.toml` in the workspace root
 
-Use `--no-config` to skip config file discovery entirely.
+A path given in either of the first two must exist. Use `--no-config` to skip config file discovery entirely.
+
+### License File
+
+Set `license-file` at the top of the config, and `edlicense` runs with no arguments, in a hook, in CI or by hand:
+
+```toml
+license-file = "LICENSE_HEADER.txt"
+```
+
+The path is relative to the config file, so it works from any directory. `--license-file` overrides it.
 
 ### Sections
 
-The configuration file has three sections, all optional:
+The configuration file also has these sections, all optional:
 
 #### `[comment-styles]`
 
@@ -299,6 +309,7 @@ CLI flags take precedence over config file settings:
 
 | CLI Flag                      | Config Equivalent    |
 | ----------------------------- | -------------------- |
+| `--license-file <FILE>`       | `license-file`       |
 | `--comment-style <EXT:STYLE>` | `[comment-styles]`   |
 | `--include-ext <EXT>`         | `extensions.include` |
 | `--exclude-ext <EXT>`         | `extensions.exclude` |
@@ -313,6 +324,8 @@ edlicense --comment-style "java:// " --comment-style "xyz:# " .
 
 ```toml
 # .edlicense.toml
+
+license-file = "LICENSE_HEADER.txt"
 
 [comment-styles]
 # Override Java to use line comments instead of block comments
