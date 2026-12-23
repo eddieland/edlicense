@@ -458,7 +458,7 @@ By default, a file counts as licensed if the word "copyright" appears in its fir
 edlicense --strict src/
 ```
 
-Only the words have to match. Comment markers, punctuation, whitespace, line breaks and case are ignored, and any year or range of years matches any other. The whole header must be within the first 8 KB of the file.
+Only the words have to match. Comment markers, punctuation, whitespace, line breaks and case are ignored, and any year or range of years matches any other. The header must be near the start of the file: in the first 2000 bytes, or in up to 8 KB if your license is long.
 
 A file with a different copyright header counts as missing yours, so `--modify` adds your header above the existing one. Year updates then also apply to the existing one, as they do to every `Copyright YEAR` in a file, unless you use `--preserve-years`. List third-party code in [`.licenseignore`](#using-licenseignore-files) to leave it alone.
 
