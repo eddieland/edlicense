@@ -727,6 +727,17 @@ impl Processor {
 
     let new_content = self.content_transformer.insert_license(content, &formatted_license);
 
+    // A header that the next run does not recognize would be added again by every
+    // run, so never write one.
+    if !self.has_license(FileIO::license_check_prefix(&new_content)) {
+      return Err(anyhow::anyhow!(
+        "Not adding the license header, because the next run would not recognize it and would add another one. \
+         Without --strict, the license needs the word \"copyright\" near its start; \
+         with --strict, the whole license must fit in the first {} KB of the file",
+        file_io::LICENSE_READ_LIMIT / 1024
+      ));
+    }
+
     FileIO::write_file(path, &new_content)?;
     info_log!("Added license to: {}", path.display());
 

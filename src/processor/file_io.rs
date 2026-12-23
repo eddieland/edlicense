@@ -62,6 +62,16 @@ impl FileIO {
     Ok((buf, prefix_content, file_len))
   }
 
+  /// Returns the part of `content` that [`Self::read_license_check_prefix`] would
+  /// return after `content` is written to a file.
+  ///
+  /// # Parameters
+  ///
+  /// * `content` - The complete file content
+  pub fn license_check_prefix(content: &str) -> &str {
+    &content[..content.floor_char_boundary(LICENSE_READ_LIMIT)]
+  }
+
   /// Read full file content.
   ///
   /// # Parameters

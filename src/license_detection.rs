@@ -69,116 +69,145 @@ impl LicenseDetector for SimpleLicenseDetector {
 
 /// Content-based license detector implementation.
 ///
-/// This detector compares the actual content of the expected license text
-/// with the first N characters of the file, ignoring whitespace and comment
-/// characters. This is more precise than just checking for the presence of a
-/// keyword.
+/// This detector looks for the words of the expected license text, in order and
+/// with nothing between them, near the start of the file. Case, whitespace,
+/// punctuation and comment markers are ignored, and any year or list or range of
+/// years matches any other. This is more precise than just checking for the
+/// presence of a keyword.
 pub struct ContentBasedLicenseDetector {
-  /// Pre-computed normalized and year-replaced license text
+  /// Pre-computed normalized license text
   normalized_license: String,
 
   /// The number of bytes to check at the beginning of files
   check_length: usize,
+
+  /// Comment line prefixes that contain words, such as `REM `
+  word_prefixes: Vec<String>,
 }
 
 impl ContentBasedLicenseDetector {
-  /// Default number of bytes to check at the beginning of files.
-  const DEFAULT_CHECK_LENGTH: usize = 2000;
+  /// Minimum default number of bytes to check at the beginning of files.
+  const MIN_CHECK_LENGTH: usize = 2000;
 
   /// Creates a new ContentBasedLicenseDetector.
   ///
   /// # Parameters
   ///
   /// * `license_text` - The expected license text to look for in files
-  /// * `check_length` - The number of characters to check at the beginning of files (defaults to 2000)
+  /// * `check_length` - The number of bytes to check at the beginning of files. By default this is 2000, or more if the
+  ///   license is long.
   ///
   /// # Returns
   ///
   /// A new `ContentBasedLicenseDetector` instance.
   pub fn new(license_text: &str, check_length: Option<usize>) -> Self {
-    let normalized = Self::normalize_and_replace_years(license_text);
+    // Comment markers can make a license of short lines up to about three times
+    // as long, and a shebang or similar can come before it.
+    let default_check_length = || Self::MIN_CHECK_LENGTH.max(license_text.len() * 3 + 500);
+
     ContentBasedLicenseDetector {
-      normalized_license: normalized,
-      check_length: check_length.unwrap_or(Self::DEFAULT_CHECK_LENGTH),
+      normalized_license: Self::normalize(license_text),
+      check_length: check_length.unwrap_or_else(default_check_length),
+      word_prefixes: Vec::new(),
     }
   }
 
-  /// Single-pass normalization that:
-  /// - Converts to lowercase
-  /// - Skips comment characters (/, *, #, <, !, -, >, ;)
-  /// - Collapses all whitespace to single spaces
-  /// - Replaces 4-digit year sequences with "YEAR"
-  #[inline]
-  fn normalize_and_replace_years(text: &str) -> String {
-    let mut result = String::with_capacity(text.len());
-    let mut last_was_space = true; // Start true to trim leading space
+  /// Sets the comment line prefixes in use, so that headers are recognized when
+  /// a prefix contains words, such as `REM ` or `dnl `.
+  ///
+  /// Prefixes that are only punctuation are ignored anyway and need not be given.
+  ///
+  /// # Parameters
+  ///
+  /// * `prefixes` - The `middle` part of each comment style
+  pub fn with_comment_prefixes<'a>(mut self, prefixes: impl IntoIterator<Item = &'a str>) -> Self {
+    self.word_prefixes = prefixes
+      .into_iter()
+      .filter(|prefix| prefix.contains(char::is_alphanumeric))
+      .map(|prefix| prefix.trim_start().to_string())
+      .collect();
+    // Longest first, so that a prefix wins over a shorter one that it starts with
+    self
+      .word_prefixes
+      .sort_unstable_by_key(|prefix| std::cmp::Reverse(prefix.len()));
+    self.word_prefixes.dedup();
+    self
+  }
+
+  /// Reduces text to its words, in a single pass:
+  /// - Letters and digits are kept, with ASCII letters in lowercase
+  /// - Everything else (whitespace, punctuation, comment markers) only separates words, and becomes one space
+  /// - 4-digit numbers become "YEAR", and consecutive ones become a single "YEAR", so that "2020-2025" matches "2024"
+  ///
+  /// The result starts and ends with a space, so that a search for one
+  /// normalized text in another only matches whole words.
+  fn normalize(text: &str) -> String {
+    const YEAR: &str = " YEAR";
+
     let bytes = text.as_bytes();
-    let len = bytes.len();
+    let mut result = String::with_capacity(text.len() + 2);
+    let mut at_separator = true;
     let mut i = 0;
 
-    while i < len {
-      let b = bytes[i];
+    while i < bytes.len() {
+      if bytes[i].is_ascii_alphanumeric() {
+        let run_len = bytes[i..].iter().take_while(|b| b.is_ascii_alphanumeric()).count();
+        let run = &text[i..i + run_len];
+        i += run_len;
 
-      // Check for 4-digit year pattern
-      if b.is_ascii_digit()
-        && i + 3 < len
-        && bytes[i + 1].is_ascii_digit()
-        && bytes[i + 2].is_ascii_digit()
-        && bytes[i + 3].is_ascii_digit()
-      {
-        // Check word boundaries (start of string or non-alphanumeric before)
-        let at_word_start = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
-        // Check word boundary after (end of string or non-alphanumeric after)
-        let at_word_end = i + 4 >= len || !bytes[i + 4].is_ascii_alphanumeric();
-
-        if at_word_start && at_word_end {
-          result.push_str("YEAR");
-          last_was_space = false;
-          i += 4;
+        let is_year = run_len == 4 && run.bytes().all(|b| b.is_ascii_digit());
+        if is_year && at_separator && result.ends_with(YEAR) {
+          at_separator = false;
           continue;
         }
-      }
-
-      // Skip comment characters, but preserve dash when it's between digits
-      // (e.g., year ranges like "2020-2025")
-      if matches!(b, b'/' | b'*' | b'#' | b'<' | b'!' | b'>' | b';') {
-        i += 1;
-        continue;
-      }
-      if b == b'-' {
-        // Only skip dash if it's NOT between digits (to preserve year ranges)
-        let prev_is_digit = i > 0 && bytes[i - 1].is_ascii_digit();
-        let next_is_digit = i + 1 < len && bytes[i + 1].is_ascii_digit();
-        if !(prev_is_digit && next_is_digit) {
-          i += 1;
-          continue;
-        }
-      }
-
-      // Handle whitespace - collapse to single space
-      if b.is_ascii_whitespace() {
-        if !last_was_space && !result.is_empty() {
+        if at_separator {
           result.push(' ');
-          last_was_space = true;
+          at_separator = false;
         }
+        if is_year {
+          result.push_str("YEAR");
+        } else {
+          result.extend(run.bytes().map(|b| b.to_ascii_lowercase() as char));
+        }
+      } else if bytes[i].is_ascii() {
+        at_separator = true;
         i += 1;
-        continue;
+      } else {
+        let Some(c) = text[i..].chars().next() else { break };
+        i += c.len_utf8();
+        if c.is_alphanumeric() {
+          if at_separator {
+            result.push(' ');
+            at_separator = false;
+          }
+          result.push(c);
+        } else {
+          at_separator = true;
+        }
       }
-
-      // Regular character - convert to lowercase
-      result.push(b.to_ascii_lowercase() as char);
-      last_was_space = false;
-      i += 1;
     }
 
-    // Trim trailing space
-    if result.ends_with(' ') {
-      result.pop();
-    }
+    result.push(' ');
+    result
+  }
 
-    // Collapse year ranges (YEAR-YEAR) to just YEAR so that "2020-2025" matches
-    // "2024"
-    result.replace("YEAR-YEAR", "YEAR")
+  /// Removes the first matching word prefix from each line.
+  fn strip_word_prefixes(&self, text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    for line in text.lines() {
+      let line = line.trim();
+      let rest = self.word_prefixes.iter().find_map(|prefix| {
+        // An empty license line is only the prefix without its trailing space
+        if line.eq_ignore_ascii_case(prefix.trim_end()) {
+          return Some("");
+        }
+        let start = line.get(..prefix.len())?;
+        start.eq_ignore_ascii_case(prefix).then(|| &line[prefix.len()..])
+      });
+      result.push_str(rest.unwrap_or(line));
+      result.push('\n');
+    }
+    result
   }
 }
 
@@ -189,7 +218,8 @@ impl LicenseDetector for ContentBasedLicenseDetector {
   /// The comparison ignores:
   /// - Case differences
   /// - Whitespace differences
-  /// - Comment characters
+  /// - Punctuation, including comment markers
+  /// - Which year or years are given
   ///
   /// # Parameters
   ///
@@ -198,13 +228,19 @@ impl LicenseDetector for ContentBasedLicenseDetector {
   /// # Returns
   ///
   /// `true` if the file content appears to contain the license text, `false`
-  /// otherwise.
+  /// otherwise. A license text without any words is never found.
   fn has_license(&self, content: &str) -> bool {
-    let check_len = std::cmp::min(content.len(), self.check_length);
-    let check_content = &content[..check_len];
+    if self.normalized_license.trim().is_empty() {
+      return false;
+    }
 
-    let normalized_content = Self::normalize_and_replace_years(check_content);
-    normalized_content.contains(&self.normalized_license)
+    let start = &content[..content.floor_char_boundary(self.check_length)];
+    if Self::normalize(start).contains(&self.normalized_license) {
+      return true;
+    }
+
+    !self.word_prefixes.is_empty()
+      && Self::normalize(&self.strip_word_prefixes(start)).contains(&self.normalized_license)
   }
 }
 
@@ -268,34 +304,85 @@ mod tests {
   }
 
   #[test]
-  fn test_normalize_and_replace_years() {
-    // Test year replacement
-    let result = ContentBasedLicenseDetector::normalize_and_replace_years("Copyright 2025 Test");
-    assert_eq!(result, "copyright YEAR test");
+  fn test_normalize() {
+    let cases = [
+      ("Copyright 2025 Test", " copyright YEAR test "),
+      ("  Hello   World  ", " hello world "),
+      ("-- SQL comment", " sql comment "),
+      ("(** OCaml *) {# Jinja #} % Erlang", " ocaml jinja erlang "),
+      // Year ranges and lists match single years
+      ("2020-2025 Test", " YEAR test "),
+      ("2020, 2022 - 2025 Test", " YEAR test "),
+      ("2020\u{2013}2025 Test", " YEAR test "),
+      // Not years
+      ("Version 12345 v2024 2024a", " version 12345 v2024 2024a "),
+      // Letters outside ASCII are kept, symbols are not
+      ("\u{FEFF}\u{a9}2024 Café Ünal", " YEAR café Ünal "),
+      ("2024年", " YEAR年 "),
+      ("", " "),
+      ("--- ***", " "),
+    ];
+    for (text, expected) in cases {
+      assert_eq!(
+        ContentBasedLicenseDetector::normalize(text),
+        expected,
+        "input: {text:?}"
+      );
+    }
+  }
 
-    // Test year range - collapses to single YEAR so ranges match single years
-    let result = ContentBasedLicenseDetector::normalize_and_replace_years("2020-2025 Test");
-    assert_eq!(result, "YEAR test");
+  #[test]
+  fn test_content_based_matches_whole_words() {
+    let detector = ContentBasedLicenseDetector::new("Copyright 2025 Acme", None);
+    assert!(detector.has_license("// Copyright 2025 Acme.\n"));
+    assert!(!detector.has_license("// Copyright 2025 Acmetronic\n"));
+  }
 
-    // Test that year ranges match single years in license detection
-    let result = ContentBasedLicenseDetector::normalize_and_replace_years("Copyright 2020-2024 Company");
-    let single_year = ContentBasedLicenseDetector::normalize_and_replace_years("Copyright 2024 Company");
-    assert_eq!(result, single_year);
+  #[test]
+  fn test_content_based_check_length_inside_multibyte_char() {
+    let license = "Copyright 2025 Acme";
+    for padding in 0..4 {
+      let content = format!("// {license}\n// {}{}", "x".repeat(padding), "é😀".repeat(1000));
+      assert!(ContentBasedLicenseDetector::new(license, None).has_license(&content));
+      assert!(ContentBasedLicenseDetector::new(license, Some(50 + padding)).has_license(&content));
+    }
+  }
 
-    // Test dash removal in other contexts (not between digits)
-    let result = ContentBasedLicenseDetector::normalize_and_replace_years("-- SQL comment");
-    assert_eq!(result, "sql comment");
+  #[test]
+  fn test_content_based_long_license() {
+    let license: String = (0..200).map(|i| format!("Clause {i} of the license.\n")).collect();
+    assert!(license.len() > ContentBasedLicenseDetector::MIN_CHECK_LENGTH * 2);
+    let header: String = license.lines().map(|line| format!("// {line}\n")).collect();
 
-    // Test comment removal
-    let result = ContentBasedLicenseDetector::normalize_and_replace_years("// Copyright 2025");
-    assert_eq!(result, "copyright YEAR");
+    let detector = ContentBasedLicenseDetector::new(&license, None);
+    assert!(detector.has_license(&format!("#!/usr/bin/env foo\n\n{header}\nfn main() {{}}\n")));
+    assert!(!detector.has_license(&header.replace("Clause 199", "Clause 0")));
 
-    // Test whitespace collapsing
-    let result = ContentBasedLicenseDetector::normalize_and_replace_years("  Hello   World  ");
-    assert_eq!(result, "hello world");
+    // An explicit check length is kept as given
+    let detector = ContentBasedLicenseDetector::new(&license, Some(2000));
+    assert!(!detector.has_license(&header));
+  }
 
-    // Test that non-year numbers are preserved (e.g., part of longer numbers)
-    let result = ContentBasedLicenseDetector::normalize_and_replace_years("Version 12345");
-    assert_eq!(result, "version 12345");
+  #[test]
+  fn test_content_based_license_without_words_is_never_found() {
+    let detector = ContentBasedLicenseDetector::new(" \n---\n", None);
+    assert!(!detector.has_license(""));
+    assert!(!detector.has_license("// ---\nfn main() {}"));
+  }
+
+  #[test]
+  fn test_content_based_word_prefixes() {
+    let license = "Copyright 2025 Acme\n\nRemember the terms.";
+    let batch = "@echo off\r\nREM Copyright 2025 Acme\r\nREM\r\nREM Remember the terms.\r\n\r\ndir\r\n";
+    let plain = "// Copyright 2025 Acme\n//\n// Remember the terms.\n";
+
+    let detector = ContentBasedLicenseDetector::new(license, None);
+    assert!(!detector.has_license(batch));
+
+    let detector = detector.with_comment_prefixes(["// ", "dnl ", "REM "]);
+    assert!(detector.has_license(batch));
+    assert!(detector.has_license(&batch.replace("REM", "rem")));
+    assert!(detector.has_license(plain));
+    assert!(!detector.has_license(&batch.replace("terms", "conditions")));
   }
 }
