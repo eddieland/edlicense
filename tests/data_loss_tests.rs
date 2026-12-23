@@ -194,3 +194,27 @@ fn a_symlinked_directory_is_the_same_directory() -> TestResult {
   assert!(String::from_utf8_lossy(&assert.get_output().stdout).contains("Summary: 1 OK"));
   Ok(())
 }
+
+/// A tracked file that was replaced by a symlink is skipped. The file that it
+/// points to is not.
+#[cfg(unix)]
+#[test]
+fn a_symlink_does_not_hide_its_target() -> TestResult {
+  let dir = workspace()?;
+  let link = dir.path().join("a.rs");
+  fs::write(&link, "fn a() {}\n")?;
+  fs::write(dir.path().join("src/b.rs"), "fn b() {}\n")?;
+  let repository = git2::Repository::init(dir.path())?;
+  let mut index = repository.index()?;
+  index.add_all(["*"], git2::IndexAddOption::DEFAULT, None)?;
+  index.write()?;
+  fs::remove_file(&link)?;
+  std::os::unix::fs::symlink("src/b.rs", &link)?;
+
+  modify_with(dir.path(), "--git-only=true", &["."]).code(0);
+  assert_eq!(
+    fs::read_to_string(dir.path().join("src/b.rs"))?,
+    "// Copyright (c) 2026 Test\n\nfn b() {}\n"
+  );
+  Ok(())
+}

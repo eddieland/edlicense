@@ -144,7 +144,8 @@ impl FileCollector {
 /// twice. Names differ through spelling (`src/main.rs` and `./src/main.rs`),
 /// symlinked directories, and hard links.
 ///
-/// The files must not be symlinks themselves.
+/// A file that is itself a symlink always stays. It is skipped later on, so it
+/// must not take the place of the file that it points to.
 pub(super) fn deduplicate_files(files: Vec<PathBuf>) -> Vec<PathBuf> {
   let identities = file_identities(&files);
   let mut seen = HashSet::with_capacity(files.len());
@@ -164,7 +165,7 @@ fn file_identities(files: &[PathBuf]) -> Vec<Option<(u64, u64)>> {
   files
     .par_iter()
     .map(|file| {
-      let metadata = std::fs::metadata(file).ok()?;
+      let metadata = std::fs::symlink_metadata(file).ok()?;
       Some((metadata.dev(), metadata.ino()))
     })
     .collect()
@@ -174,7 +175,16 @@ fn file_identities(files: &[PathBuf]) -> Vec<Option<(u64, u64)>> {
 /// library has no stable file ID on Windows, so hard links are not noticed.
 #[cfg(not(unix))]
 fn file_identities(files: &[PathBuf]) -> Vec<Option<PathBuf>> {
-  files.par_iter().map(|file| file.canonicalize().ok()).collect()
+  files
+    .par_iter()
+    .map(|file| {
+      let metadata = std::fs::symlink_metadata(file).ok()?;
+      if metadata.is_symlink() {
+        return None;
+      }
+      file.canonicalize().ok()
+    })
+    .collect()
 }
 
 /// Builds pattern matchers from user-provided patterns.
