@@ -4,10 +4,11 @@
 //! pattern matching, and path normalization.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use rayon::prelude::*;
 use tracing::debug;
 
 /// Pattern matcher for file collection.
@@ -139,34 +140,41 @@ impl FileCollector {
   }
 }
 
-/// Removes files that are listed more than once, also under different spellings,
-/// such as `src/main.rs`, `./src/main.rs` and its absolute path. The first
-/// spelling stays.
+/// Removes all but the first name of each file, so that no file is processed
+/// twice. Names differ through spelling (`src/main.rs` and `./src/main.rs`),
+/// symlinked directories, and hard links.
 ///
-/// Only the directories are resolved, once each. A file that is itself a symlink
-/// is skipped later on, so it can't be a second name for another file.
+/// The files must not be symlinks themselves.
 pub(super) fn deduplicate_files(files: Vec<PathBuf>) -> Vec<PathBuf> {
-  let mut directories: HashMap<PathBuf, PathBuf> = HashMap::new();
+  let identities = file_identities(&files);
   let mut seen = HashSet::with_capacity(files.len());
-
   files
     .into_iter()
-    .filter(|file| {
-      let (Some(parent), Some(name)) = (file.parent(), file.file_name()) else {
-        return true;
-      };
-      if !directories.contains_key(parent) {
-        let lookup = if parent.as_os_str().is_empty() {
-          Path::new(".")
-        } else {
-          parent
-        };
-        let resolved = lookup.canonicalize().unwrap_or_else(|_| lookup.to_path_buf());
-        directories.insert(parent.to_path_buf(), resolved);
-      }
-      seen.insert(directories[parent].join(name))
+    .zip(identities)
+    .filter_map(|(file, identity)| identity.is_none_or(|identity| seen.insert(identity)).then_some(file))
+    .collect()
+}
+
+/// What tells each file apart from the others: its device and inode numbers.
+/// `None` if the file can't be read, which is reported when it is processed.
+#[cfg(unix)]
+fn file_identities(files: &[PathBuf]) -> Vec<Option<(u64, u64)>> {
+  use std::os::unix::fs::MetadataExt as _;
+
+  files
+    .par_iter()
+    .map(|file| {
+      let metadata = std::fs::metadata(file).ok()?;
+      Some((metadata.dev(), metadata.ino()))
     })
     .collect()
+}
+
+/// What tells each file apart from the others: its resolved path. The standard
+/// library has no stable file ID on Windows, so hard links are not noticed.
+#[cfg(not(unix))]
+fn file_identities(files: &[PathBuf]) -> Vec<Option<PathBuf>> {
+  files.par_iter().map(|file| file.canonicalize().ok()).collect()
 }
 
 /// Builds pattern matchers from user-provided patterns.

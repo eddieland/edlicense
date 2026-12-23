@@ -16,7 +16,7 @@ pub mod file_collector;
 mod file_io;
 
 // Re-export public types
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -393,9 +393,9 @@ impl Processor {
       }
     }
 
-    // Two threads must never write the same file. One of them could read it while
-    // it is empty, and then write only a header.
-    let all_files = file_collector::deduplicate_files(all_files);
+    // Drop files that overlapping patterns yield under the same spelling. Other
+    // names for the same file are dropped just before writing.
+    let all_files: Vec<PathBuf> = all_files.into_iter().collect::<HashSet<_>>().into_iter().collect();
 
     // Filter files with ignore context and process
     let files = self.filter_files_with_ignore_context(all_files)?;
@@ -521,6 +521,15 @@ impl Processor {
       self.extend_reports(local_reports);
       return Ok(false);
     }
+
+    // Two threads must never write the same file. One of them could read it while
+    // it is empty, and then write only a header. This has to come after all the
+    // filters, because they may treat two names of the same file differently.
+    let files = if self.check_only {
+      files
+    } else {
+      file_collector::deduplicate_files(files)
+    };
 
     let files_len = files.len();
     debug!("Processing {} files with rayon", files_len);

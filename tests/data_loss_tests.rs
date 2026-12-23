@@ -17,6 +17,10 @@ fn workspace() -> Result<TempDir, Box<dyn std::error::Error>> {
 }
 
 fn modify(dir: &Path, paths: &[&str]) -> assert_cmd::assert::Assert {
+  modify_with(dir, "--git-only=false", paths)
+}
+
+fn modify_with(dir: &Path, git_only: &str, paths: &[&str]) -> assert_cmd::assert::Assert {
   Command::new(assert_cmd::cargo::cargo_bin!("edlicense"))
     .current_dir(dir)
     .env_remove("EDLICENSE_CONFIG")
@@ -26,7 +30,7 @@ fn modify(dir: &Path, paths: &[&str]) -> assert_cmd::assert::Assert {
       "license.txt",
       "--year",
       "2026",
-      "--git-only=false",
+      git_only,
       "--no-config",
       "--modify",
     ])
@@ -120,6 +124,58 @@ fn overlapping_paths_change_each_file_once() -> TestResult {
     }
     let stdout = String::from_utf8_lossy(&assert.get_output().stdout).into_owned();
     assert!(stdout.contains("Summary: 1000 OK"), "{paths:?}: {stdout}");
+  }
+  Ok(())
+}
+
+/// Two names for one file, here with git-only mode on and off.
+#[cfg(unix)]
+#[test]
+fn hard_links_are_changed_once() -> TestResult {
+  let content = "fn a() {}\nfn b() {}\n";
+  let expected = format!("// Copyright (c) 2026 Test\n\n{content}");
+
+  for git_only in ["--git-only=false", "--git-only=true"] {
+    let dir = workspace()?;
+    fs::create_dir(dir.path().join("other"))?;
+    for i in 0..1000 {
+      let path = dir.path().join(format!("src/f{i}.rs"));
+      fs::write(&path, content)?;
+      fs::hard_link(&path, dir.path().join(format!("other/f{i}.rs")))?;
+    }
+    let repository = git2::Repository::init(dir.path())?;
+    let mut index = repository.index()?;
+    index.add_all(["*"], git2::IndexAddOption::DEFAULT, None)?;
+    index.write()?;
+
+    let assert = modify_with(dir.path(), git_only, &["."]).code(0);
+    for i in 0..1000 {
+      for name in ["src", "other"] {
+        let actual = fs::read_to_string(dir.path().join(format!("{name}/f{i}.rs")))?;
+        assert_eq!(actual, expected, "{git_only}: {name}/f{i}.rs");
+      }
+    }
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout).into_owned();
+    assert!(stdout.contains("Summary: 1000 OK"), "{git_only}: {stdout}");
+  }
+  Ok(())
+}
+
+/// If one name of a file is ignored, the other one still counts, in any order.
+#[cfg(unix)]
+#[test]
+fn an_ignored_name_does_not_hide_the_file() -> TestResult {
+  for paths in [["link", "src"], ["src", "link"]] {
+    let dir = workspace()?;
+    std::os::unix::fs::symlink("src", dir.path().join("link"))?;
+    fs::write(dir.path().join("src/a.rs"), "fn a() {}\n")?;
+    let args = ["-i", "link", paths[0], paths[1]];
+    modify(dir.path(), &args).code(0);
+    assert_eq!(
+      fs::read_to_string(dir.path().join("src/a.rs"))?,
+      "// Copyright (c) 2026 Test\n\nfn a() {}\n",
+      "{paths:?}"
+    );
   }
   Ok(())
 }
