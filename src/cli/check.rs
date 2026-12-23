@@ -448,13 +448,16 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
   if json {
     let errors = std::mem::take(&mut *processor.file_errors.lock().expect("mutex poisoned"));
     let output = JsonOutput::new(&file_reports, &errors, &workspace_root, check_only);
-    write_reports(
+    if !write_reports(
       &args.report_html,
       &args.report_json,
       &args.report_csv,
       &file_reports,
       &summary,
-    );
+    ) {
+      eprintln!("ERROR: Failed to write a report");
+      process::exit(error_exit_code);
+    }
     output.print()?;
     process::exit(output.exit_code());
   }
@@ -540,14 +543,16 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
   Ok(())
 }
 
-/// Write the reports that were asked for to their files.
+/// Write the reports that were asked for to their files. Returns whether all of
+/// them were written.
 fn write_reports(
   html: &Option<PathBuf>,
   json: &Option<PathBuf>,
   csv: &Option<PathBuf>,
   file_reports: &[FileReport],
   summary: &ProcessingSummary,
-) {
+) -> bool {
+  let mut all_written = true;
   for (path, format) in [
     (html, ReportFormat::Html),
     (json, ReportFormat::Json),
@@ -556,10 +561,12 @@ fn write_reports(
     let Some(path) = path else { continue };
     if let Err(e) = ReportGenerator::new(format, path).generate(file_reports, summary) {
       tracing::warn!("Error generating {} report: {}", format, e);
+      all_written = false;
     } else {
       info_log!("Generated {} report at {}", format, path.display());
     }
   }
+  all_written
 }
 
 /// Run in plan-tree mode: show a tree of files that would be checked.

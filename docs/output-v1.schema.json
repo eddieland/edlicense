@@ -27,7 +27,7 @@
             "type": "string"
           },
           "status": {
-            "description": "missing, outdated: check mode, needs a header or a new year. added, updated: modify mode, a header was added or its year changed. error: the file could not be processed.",
+            "description": "missing, outdated: check mode, needs a header or a new year. added, updated: modify mode, a header was added or its year changed. error: the file or directory could not be read or changed.",
             "enum": ["missing", "outdated", "added", "updated", "error"]
           },
           "message": {

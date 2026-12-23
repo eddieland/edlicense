@@ -42,7 +42,7 @@ edlicense --output-format json src/
 | `outdated` | check  | The copyright year is out of date                   |
 | `added`    | modify | A header was added                                  |
 | `updated`  | modify | The copyright year was changed                      |
-| `error`    | both   | The file could not be processed; `message` says why |
+| `error`    | both   | The file or directory could not be read or changed; `message` says why |
 
 ## Exit codes
 
@@ -52,7 +52,7 @@ edlicense --output-format json src/
 | 1    | Check mode: a file needs a header or a new year             | The same, or an error such as a missing license file |
 | 2    | An error: a file could not be processed, or the run did not start | A command line that could not be parsed |
 
-If the run did not start, for example because the license file is missing, stdout is empty and stderr says why.
+If the run did not start, for example because the license file is missing, or if a `--report-*` file could not be written, stdout is empty and stderr says why.
 
 In a git repository only tracked files are checked, so a new file that you name but have not staged is not in the output. Pass `--git-only=false` to check it.
 

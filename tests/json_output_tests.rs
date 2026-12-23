@@ -97,6 +97,7 @@ fn paths_are_relative_to_the_git_root_from_a_subdirectory() -> TestResult {
     output["files"],
     json!([{"path": "src/missing.rs", "status": "missing"}])
   );
+  assert!(!output["root"].as_str().expect("root").ends_with('/'));
   Ok(())
 }
 
@@ -116,6 +117,26 @@ fn a_file_that_cannot_be_processed_is_an_error_in_both_modes() -> TestResult {
   Ok(())
 }
 
+/// A gate must not pass when part of the tree was not checked.
+#[cfg(unix)]
+#[test]
+fn a_directory_that_cannot_be_read_is_an_error() -> TestResult {
+  use std::os::unix::fs::PermissionsExt;
+
+  let dir = workspace()?;
+  let secret = dir.path().join("src/secret");
+  fs::create_dir(&secret)?;
+  fs::set_permissions(&secret, fs::Permissions::from_mode(0o000))?;
+  if fs::read_dir(&secret).is_ok() {
+    return Ok(()); // root can read everything
+  }
+  let assert = edlicense(&dir, &["-f", "license.txt", "src"]).assert().code(2);
+  fs::set_permissions(&secret, fs::Permissions::from_mode(0o755))?;
+  let output = document(&assert.get_output().stdout);
+  assert_eq!(output["summary"]["errors"], 1);
+  Ok(())
+}
+
 #[test]
 fn a_run_that_cannot_start_exits_2_with_empty_stdout() -> TestResult {
   let dir = workspace()?;
@@ -125,6 +146,7 @@ fn a_run_that_cannot_start_exits_2_with_empty_stdout() -> TestResult {
     &["-f", "license.txt", "nope.rs"][..],
     &["-f", "license.txt", "--config", "nope.toml", "src"][..],
     &["-f", "license.txt", "--git-only=true", "src"][..],
+    &["-f", "license.txt", "--report-csv", "nope/report.csv", "src/current.rs"][..],
   ] {
     let assert = edlicense(&dir, args).assert().code(2);
     assert!(assert.get_output().stdout.is_empty(), "{args:?}");

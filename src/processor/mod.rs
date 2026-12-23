@@ -155,7 +155,7 @@ pub struct Processor {
   /// Collection of file reports for generating reports
   pub file_reports: Arc<Mutex<Vec<FileReport>>>,
 
-  /// Files that could not be processed, and why
+  /// Files and directories that could not be processed, and why
   pub file_errors: Arc<Mutex<Vec<(PathBuf, String)>>>,
 
   /// Whether to collect report data
@@ -391,11 +391,18 @@ impl Processor {
             }
             Err(e) => {
               tracing::warn!("Error with glob pattern: {}", e);
+              self.file_collector.record_error(e.path(), e.error());
             }
           }
         }
       }
     }
+
+    self
+      .file_errors
+      .lock()
+      .expect("mutex poisoned")
+      .extend(self.file_collector.take_errors());
 
     // Deduplicate files to prevent race conditions when overlapping patterns
     // yield the same file (e.g., "src" and "src/main.rs" both specified)

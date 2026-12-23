@@ -115,7 +115,8 @@ impl JsonOutput {
       schema_version: SCHEMA_VERSION,
       edlicense_version: env!("CARGO_PKG_VERSION"),
       mode: if check_only { Mode::Check } else { Mode::Modify },
-      root: forward_slashes(root),
+      // git gives the root with a trailing slash; collecting the components drops it
+      root: forward_slashes(&root.components().collect::<PathBuf>()),
       files,
       summary,
     }

@@ -5,6 +5,7 @@
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use anyhow::{Context, Result};
 use tracing::debug;
@@ -30,6 +31,9 @@ pub enum PatternMatcher {
 pub struct FileCollector {
   /// Root of the workspace
   workspace_root: PathBuf,
+
+  /// Directories that could not be read, and why
+  errors: Mutex<Vec<(PathBuf, String)>>,
 }
 
 impl FileCollector {
@@ -39,7 +43,21 @@ impl FileCollector {
   ///
   /// * `workspace_root` - The root directory of the workspace
   pub const fn new(workspace_root: PathBuf) -> Self {
-    Self { workspace_root }
+    Self {
+      workspace_root,
+      errors: Mutex::new(Vec::new()),
+    }
+  }
+
+  /// Records a path that could not be read while looking for files.
+  pub(super) fn record_error(&self, path: &Path, error: &dyn std::fmt::Display) {
+    let mut errors = self.errors.lock().expect("mutex poisoned");
+    errors.push((path.to_path_buf(), error.to_string()));
+  }
+
+  /// Takes the errors recorded so far.
+  pub(super) fn take_errors(&self) -> Vec<(PathBuf, String)> {
+    std::mem::take(&mut *self.errors.lock().expect("mutex poisoned"))
   }
 
   /// Builds pattern matchers from user-provided patterns.
@@ -95,13 +113,19 @@ impl FileCollector {
       let read_dir_result = std::fs::read_dir(&current_dir);
       if let Err(e) = read_dir_result {
         tracing::warn!("Error reading directory {}: {}", current_dir.display(), e);
+        self.record_error(&current_dir, &e);
         continue;
       }
 
       let entries = read_dir_result.expect("Valid read_dir");
       for entry in entries {
-        let Ok(entry) = entry else {
-          continue;
+        let entry = match entry {
+          Ok(entry) => entry,
+          Err(e) => {
+            tracing::warn!("Error reading directory {}: {}", current_dir.display(), e);
+            self.record_error(&current_dir, &e);
+            continue;
+          }
         };
         let name = entry.file_name();
         let path = entry.path();
