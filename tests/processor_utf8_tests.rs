@@ -327,31 +327,21 @@ fn test_valid_license_header_with_invalid_body() -> Result<()> {
 
 #[test]
 fn test_modify_mode_with_invalid_utf8_body() -> Result<()> {
-  // In modify mode, for small files (under 8KB), the entire file is read in the
-  // prefix check. Invalid UTF-8 causes truncation at the valid point, and the
-  // license is added to the truncated content. This documents the actual behavior.
+  // Modify mode writes the whole file back, so it must not touch a file that it
+  // cannot read completely.
   let temp_dir = tempdir()?;
 
   let processor = create_test_processor(&temp_dir, "Copyright (c) {{year}} Test Company", false, false)?;
 
   // Create a file without license that has invalid UTF-8 in body
+  let original = b"fn main() {\n    // Some \xff\xfe binary data\n}";
   let file_path = temp_dir.path().join("needs_license.rs");
-  let mut file = fs::File::create(&file_path)?;
-  file.write_all(b"fn main() {\n    // Some \xff\xfe binary data\n}")?;
+  fs::write(&file_path, original)?;
 
-  // For small files, the content is truncated at invalid UTF-8 and processed
   let patterns = vec![file_path.to_string_lossy().to_string()];
-  let result = processor.process(&patterns);
-  assert!(result.is_ok(), "Process should handle truncated content");
-  // File was processed successfully (with truncated content), so no missing licenses
-  assert!(!result.unwrap(), "has_missing should be false when file is processed");
-
-  // Verify the file now has a license (with truncated content)
-  let content = fs::read_to_string(&file_path)?;
-  assert!(
-    content.contains("Copyright"),
-    "License should be added to truncated file"
-  );
+  let has_missing = processor.process(&patterns)?;
+  assert!(has_missing, "A file that could not be processed must be reported");
+  assert_eq!(fs::read(&file_path)?, original, "The file must not change");
 
   Ok(())
 }

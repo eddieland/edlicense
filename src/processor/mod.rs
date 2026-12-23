@@ -16,7 +16,7 @@ pub mod file_collector;
 mod file_io;
 
 // Re-export public types
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -393,9 +393,9 @@ impl Processor {
       }
     }
 
-    // Deduplicate files to prevent race conditions when overlapping patterns
-    // yield the same file (e.g., "src" and "src/main.rs" both specified)
-    let all_files: Vec<PathBuf> = all_files.into_iter().collect::<HashSet<_>>().into_iter().collect();
+    // Two threads must never write the same file. One of them could read it while
+    // it is empty, and then write only a header.
+    let all_files = file_collector::deduplicate_files(all_files);
 
     // Filter files with ignore context and process
     let files = self.filter_files_with_ignore_context(all_files)?;
@@ -638,7 +638,23 @@ impl Processor {
       !has_license || !self.preserve_years
     };
 
-    let content = if needs_full_content && (prefix_bytes.len() as u64) < file_len {
+    let content = if !self.check_only && needs_full_content && prefix_content.len() as u64 != file_len {
+      // Modify mode writes this back as the whole file, and the prefix is not all
+      // of it: it ends at the read limit or at the first invalid UTF-8.
+      match FileIO::read_full_content(path) {
+        Ok(content) => content,
+        // The whole file was read, but is not valid UTF-8. That does not matter if
+        // there is nothing to write.
+        Err(_)
+          if has_license
+            && prefix_bytes.len() as u64 == file_len
+            && self.content_transformer.update_year_in_license(&prefix_content)? == prefix_content =>
+        {
+          prefix_content
+        }
+        Err(e) => return Err(anyhow::anyhow!("Not changing the file: {e:#}")),
+      }
+    } else if needs_full_content && (prefix_bytes.len() as u64) < file_len {
       FileIO::read_full_content(path)?
     } else {
       prefix_content

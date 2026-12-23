@@ -4,6 +4,7 @@
 //! pattern matching, and path normalization.
 
 use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -136,6 +137,36 @@ impl FileCollector {
 
     Ok(all_files)
   }
+}
+
+/// Removes files that are listed more than once, also under different spellings,
+/// such as `src/main.rs`, `./src/main.rs` and its absolute path. The first
+/// spelling stays.
+///
+/// Only the directories are resolved, once each. A file that is itself a symlink
+/// is skipped later on, so it can't be a second name for another file.
+pub(super) fn deduplicate_files(files: Vec<PathBuf>) -> Vec<PathBuf> {
+  let mut directories: HashMap<PathBuf, PathBuf> = HashMap::new();
+  let mut seen = HashSet::with_capacity(files.len());
+
+  files
+    .into_iter()
+    .filter(|file| {
+      let (Some(parent), Some(name)) = (file.parent(), file.file_name()) else {
+        return true;
+      };
+      if !directories.contains_key(parent) {
+        let lookup = if parent.as_os_str().is_empty() {
+          Path::new(".")
+        } else {
+          parent
+        };
+        let resolved = lookup.canonicalize().unwrap_or_else(|_| lookup.to_path_buf());
+        directories.insert(parent.to_path_buf(), resolved);
+      }
+      seen.insert(directories[parent].join(name))
+    })
+    .collect()
 }
 
 /// Builds pattern matchers from user-provided patterns.
