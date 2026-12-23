@@ -4,7 +4,7 @@
 
 ## Quick Start
 
-1. Create a license template, for example `license.txt`. edlicense has no default template, so every hook must set `--license-file`. After v0.8.0, you can leave it out and set `license-file` in `.edlicense.toml` instead:
+1. Create a license template, for example `license.txt`. edlicense has no default template, so set `--license-file` in every hook, or `license-file` in `.edlicense.toml` once:
 
    ```text
    Copyright (c) {{year}} Example Corp
@@ -20,7 +20,7 @@
    id = "edlicense-fix"
    name = "edlicense (fix license headers)"
    language = "python"
-   additional_dependencies = ["edlicense==0.8.0"]
+   additional_dependencies = ["edlicense==0.9.0"]
    entry = "edlicense --modify --git-only=false"
    args = ["--license-file", "license.txt"]
    types = ["text"]
@@ -55,7 +55,7 @@ This repository provides two hooks:
 ```toml
 [[repos]]
 repo = "https://github.com/eddieland/edlicense"
-rev = "v0.8.0"
+rev = "v0.9.0"
 hooks = [{ id = "edlicense-fix", args = ["--license-file", "license.txt"] }]
 ```
 
@@ -75,7 +75,7 @@ repo = "local"
 id = "edlicense"
 name = "edlicense (check license headers)"
 language = "python"
-additional_dependencies = ["edlicense==0.8.0"]
+additional_dependencies = ["edlicense==0.9.0"]
 entry = "edlicense --dry-run --git-only=false"
 args = ["--license-file", "license.txt", "--show-diff"]
 types = ["text"]
@@ -94,7 +94,7 @@ repo = "local"
 id = "edlicense-fix"
 name = "edlicense (fix license headers)"
 language = "python"
-additional_dependencies = ["edlicense==0.8.0"]
+additional_dependencies = ["edlicense==0.9.0"]
 entry = "edlicense --modify --git-only=false"
 args = ["--license-file", "license.txt"]
 types_or = ["rust", "python"]
@@ -131,7 +131,7 @@ repos:
       - id: edlicense-fix
         name: edlicense (fix license headers)
         language: python
-        additional_dependencies: ["edlicense==0.8.0"]
+        additional_dependencies: ["edlicense==0.9.0"]
         entry: edlicense --modify --git-only=false
         args: [--license-file, license.txt]
         types: [text]

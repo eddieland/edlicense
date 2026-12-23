@@ -9,7 +9,7 @@ edlicense --output-format json src/
 ```json
 {
   "schema_version": 1,
-  "edlicense_version": "0.8.0",
+  "edlicense_version": "0.9.0",
   "mode": "check",
   "root": "/home/me/project",
   "files": [

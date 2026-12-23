@@ -550,7 +550,7 @@ repo = "local"
 id = "edlicense-fix"
 name = "edlicense (fix license headers)"
 language = "python"
-additional_dependencies = ["edlicense==0.8.0"]
+additional_dependencies = ["edlicense==0.9.0"]
 entry = "edlicense --modify --git-only=false"
 args = ["--license-file", "license.txt"]
 types = ["text"]
