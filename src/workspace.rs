@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+use crate::config::DEFAULT_CONFIG_FILENAME;
 use crate::git;
 
 /// Workspace root selection.
@@ -41,6 +42,37 @@ pub fn resolve_workspace(patterns: &[String]) -> Result<Workspace> {
   }
 
   Ok(Workspace::Directory { root: current_dir })
+}
+
+/// Resolve the workspace of one file, which does not have to exist.
+///
+/// Editors start tools from any directory, so this looks upwards from the file:
+/// for a git repository, then for a config file. Failing that, it is the
+/// current directory if the file is in it, or else the file's own directory.
+pub fn resolve_workspace_for_file(file: &Path) -> Result<Workspace> {
+  let current_dir = std::env::current_dir().with_context(|| "Failed to get current directory")?;
+  let file = absolutize_file(file)?;
+  let parent = file.parent().unwrap_or(&current_dir);
+  let existing = parent.ancestors().find(|dir| dir.is_dir()).unwrap_or(parent);
+
+  if let Some(root) = git::discover_repo_root(existing)? {
+    return Ok(Workspace::Git { root });
+  }
+
+  let root = parent
+    .ancestors()
+    .find(|dir| dir.join(DEFAULT_CONFIG_FILENAME).is_file())
+    .or_else(|| parent.ancestors().find(|dir| *dir == current_dir))
+    .unwrap_or(parent);
+  Ok(Workspace::Directory {
+    root: root.to_path_buf(),
+  })
+}
+
+/// The absolute path of a file that does not have to exist, without `.` or `..`.
+pub fn absolutize_file(file: &Path) -> Result<PathBuf> {
+  let current_dir = std::env::current_dir().with_context(|| "Failed to get current directory")?;
+  Ok(abs_path_or_current(file, &current_dir))
 }
 
 fn resolve_workspace_from_patterns(patterns: &[String], current_dir: &Path) -> Option<PathBuf> {

@@ -218,6 +218,7 @@ edlicense [OPTIONS] [PATTERNS]...
 --global-ignore-file <FILE>   Path to a global license ignore file (overrides GLOBAL_LICENSE_IGNORE environment variable)
 --git-only                    Only consider files in the current git repository (default when in a git repository)
 --output-format <FORMAT>      What to print to stdout: text or json [default: text]
+--stdin-filepath <PATH>       Read one file from stdin, as if it were at PATH; with --modify, print the result
 --help                        Print help
 --version                     Print version
 ```
@@ -566,7 +567,13 @@ This installs the prebuilt binary from PyPI. For check-only hooks, CI, the hooks
 edlicense --output-format json src/
 ```
 
-For the format, its schema and the exit codes, see [JSON Output and Exit Codes](https://github.com/eddieland/edlicense/blob/main/examples/json_output.md).
+`--stdin-filepath` checks or fixes one file from stdin, without touching the disk. Editors and formatters can use it to add the header on save:
+
+```bash
+edlicense --modify --stdin-filepath src/new.rs < buffer
+```
+
+For Neovim, Helix, Zed and dprint, see [Editors and Formatters](https://github.com/eddieland/edlicense/blob/main/examples/editors.md). For the format, its schema and the exit codes, see [JSON Output and Exit Codes](https://github.com/eddieland/edlicense/blob/main/examples/json_output.md).
 
 ## Supported File Types
 

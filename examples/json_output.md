@@ -56,6 +56,8 @@ If the run did not start, for example because the license file is missing, or if
 
 In a git repository only tracked files are checked, so a new file that you name but have not staged is not in the output. Pass `--git-only=false` to check it.
 
+With `--stdin-filepath`, both formats use the JSON column: see [Editors and Formatters](editors.md).
+
 ## Compatibility
 
 - A new `edlicense` release may add fields, so ignore the ones you don't know.

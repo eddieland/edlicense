@@ -4,6 +4,7 @@
 //! directories, adding license headers, and checking for existing licenses.
 //!
 //! The module is organized into several submodules:
+//! - [`content`] - Checking and fixing one file in memory
 //! - [`file_io`] - File reading and writing operations
 //! - [`content_transformer`] - Content transformation utilities (prefix extraction, year updates)
 //! - [`file_collector`] - File collection, pattern matching, and directory traversal
@@ -11,6 +12,7 @@
 //! The [`Processor`] struct is the main entry point for all file operations,
 //! orchestrating the submodules to provide a cohesive API.
 
+mod content;
 mod content_transformer;
 pub mod file_collector;
 mod file_io;
@@ -21,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
+pub use content::ContentStatus;
 pub use content_transformer::ContentTransformer;
 pub use file_collector::{FileCollector, absolutize_path, align_with_workspace_root};
 pub use file_io::FileIO;
@@ -765,16 +768,7 @@ impl Processor {
 
     let new_content = self.content_transformer.insert_license(content, &formatted_license);
 
-    // A header that the next run does not recognize would be added again by every
-    // run, so never write one.
-    if !self.has_license(FileIO::license_check_prefix(&new_content)) {
-      return Err(anyhow::anyhow!(
-        "Not adding the license header, because the next run would not recognize it and would add another one. \
-         Without --strict, the license needs the word \"copyright\" near its start; \
-         with --strict, the whole license must fit in the first {} KB of the file",
-        file_io::LICENSE_READ_LIMIT / 1024
-      ));
-    }
+    self.ensure_recognized(&new_content)?;
 
     FileIO::write_file(path, &new_content)?;
     info_log!("Added license to: {}", path.display());
