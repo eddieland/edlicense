@@ -315,6 +315,13 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
   // Determine if strict mode is enabled (CLI flag takes precedence over config)
   let use_strict_detection = args.strict || config.as_ref().is_some_and(|c| c.detection.strict);
 
+  // Strict detection has to see past comment prefixes that contain words
+  let comment_prefixes: Vec<String> = config
+    .iter()
+    .flat_map(|c| c.comment_styles.values().chain(c.filenames.values()))
+    .map(|style| style.middle.clone())
+    .collect();
+
   // Create the comment style resolver
   let resolver = create_resolver(config);
 
@@ -332,7 +339,9 @@ pub fn run_check(mut args: CheckArgs) -> Result<()> {
       let license_text = template_manager
         .render(&license_data)
         .with_context(|| "Failed to render license template for strict detection")?;
-      Some(Box::new(ContentBasedLicenseDetector::new(&license_text, None)))
+      let detector = ContentBasedLicenseDetector::new(&license_text, None)
+        .with_comment_prefixes(comment_prefixes.iter().map(String::as_str));
+      Some(Box::new(detector))
     } else {
       None // Use default SimpleLicenseDetector
     };

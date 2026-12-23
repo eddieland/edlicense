@@ -97,6 +97,7 @@ echo '// No license' > missing.rs                   # Missing license
 
 - `Copyright (c) YEAR` - matches
 - `Copyright © YEAR` - matches
-- `Copyright YEAR` - does NOT match for year updating (but is detected as having a license)
+- `Copyright YEAR` - matches
+- `Copyright (c) YEAR-YEAR` - does NOT match for year updating (but is detected as having a license)
 
 The summary output shows: `Summary: X OK, Y missing, Z outdated, W ignored`
