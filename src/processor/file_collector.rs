@@ -4,9 +4,11 @@
 //! pattern matching, and path normalization.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use rayon::prelude::*;
 use tracing::debug;
 
 /// Pattern matcher for file collection.
@@ -136,6 +138,53 @@ impl FileCollector {
 
     Ok(all_files)
   }
+}
+
+/// Removes all but the first name of each file, so that no file is processed
+/// twice. Names differ through spelling (`src/main.rs` and `./src/main.rs`),
+/// symlinked directories, and hard links.
+///
+/// A file that is itself a symlink always stays. It is skipped later on, so it
+/// must not take the place of the file that it points to.
+pub(super) fn deduplicate_files(files: Vec<PathBuf>) -> Vec<PathBuf> {
+  let identities = file_identities(&files);
+  let mut seen = HashSet::with_capacity(files.len());
+  files
+    .into_iter()
+    .zip(identities)
+    .filter_map(|(file, identity)| identity.is_none_or(|identity| seen.insert(identity)).then_some(file))
+    .collect()
+}
+
+/// What tells each file apart from the others: its device and inode numbers.
+/// `None` if the file can't be read, which is reported when it is processed.
+#[cfg(unix)]
+fn file_identities(files: &[PathBuf]) -> Vec<Option<(u64, u64)>> {
+  use std::os::unix::fs::MetadataExt as _;
+
+  files
+    .par_iter()
+    .map(|file| {
+      let metadata = std::fs::symlink_metadata(file).ok()?;
+      Some((metadata.dev(), metadata.ino()))
+    })
+    .collect()
+}
+
+/// What tells each file apart from the others: its resolved path. The standard
+/// library has no stable file ID on Windows, so hard links are not noticed.
+#[cfg(not(unix))]
+fn file_identities(files: &[PathBuf]) -> Vec<Option<PathBuf>> {
+  files
+    .par_iter()
+    .map(|file| {
+      let metadata = std::fs::symlink_metadata(file).ok()?;
+      if metadata.is_symlink() {
+        return None;
+      }
+      file.canonicalize().ok()
+    })
+    .collect()
 }
 
 /// Builds pattern matchers from user-provided patterns.
