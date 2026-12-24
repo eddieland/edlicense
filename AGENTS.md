@@ -5,6 +5,12 @@ Instructions for any agent working in this repository. Humans should read it too
 edlicense is a Rust command line that adds copyright license headers to source files and keeps their years current.
 `README.md` describes every option.
 
+## Why this exists
+
+edlicense should be easy to plug into the way people already work. A GitHub Action for it does not matter to Eddie.
+(His word, written down 2026-12-24.) Whom it is for, and what it gives up for speed, is under "Philosophy" in
+`README.md`. No plan of what comes next is written yet.
+
 ## Commands
 
 The toolchain is nightly (`rust-toolchain.toml`), because `.rustfmt.toml` needs it. Tests run with
